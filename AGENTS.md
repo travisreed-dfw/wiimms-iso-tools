@@ -2,7 +2,7 @@
 
 This is a community fork of Wiimm's ISO Tools (`wit`, `wwt`, `wdf`, `wfuse`).
 README.md covers what the tools do, how to build them and what changed from
-upstream. This file covers how to work on the repo and open problems.
+upstream. This file covers how to work on the repo and past pitfalls.
 
 ## Rules
 
@@ -62,82 +62,28 @@ tests. `make distrib` must run alone from a clean tree (not with `-j`).
 uses its bundled code otherwise. GitHub's runners have `libssl-dev`
 preinstalled, so CI uses OpenSSL; install `libssl-dev` locally to match.
 
-## Open problem: WIA images wrong on arm64 with clang, in CI only
+## Things that have bitten us
 
-**Symptom.** On run 46720728042 (commit b530342, a push to `master`), the
-`test (arm64, clang)` job failed all seven WIA comparisons, and its re-run
-(attempt 2) failed the same way:
+- **The composed test disc is different on every run.** `wit COPY fst t.iso`
+  picks a random title key, so the encrypted sectors differ each time. A bug
+  that depends on the data shows up as a failure "tied to the job": every
+  test on that disc fails, the next run passes. Before blaming CPU, toolchain
+  or environment, compose in a loop and keep the failing ISO:
 
-```
-FAIL  WIA equals ISO           ! ISOs differ: ISO:t.iso : WIA:t.wia
-FAIL  back-wia.iso equals ISO  (WIA converted back to ISO)
-FAIL  WIA none/purge/bzip2/lzma/lzma2 equals ISO
-```
+  ```sh
+  for i in $(seq 200); do wit COPY -q -o fst t.iso; wit COPY -q -o t.iso t.wia
+    wit CMP -q t.iso t.wia || cp --sparse=always t.iso bad$i.iso; done
+  ```
 
-Every other format passed, as did gcc on arm64 and both compilers on x86_64.
-
-**What that tells us.**
-- The WIA *file* is wrong, not just the reader: converting it back to ISO
-  gives different data, and `wit` wrote it without an error.
-- Compression "none" fails too, so the bug is in WIA code shared by all
-  compressions (partition data, hash handling, the group and exception
-  tables), not in bzip2 or LZMA.
-- It's tied to the job, not random per process. Both attempts of that run
-  failed, all seven tests failed within each job, and the tag push of the
-  *same commit* (run 46720739046) passed on the same runner type.
-- Failing and passing jobs had the same runner image
-  (`ubuntu24-arm64/20261122.193`) and the same clang (`1:18.0-59~exp2`).
-  So it isn't a toolchain difference.
-- About ten other CI runs, plus six runs of a temporary diagnostic workflow,
-  all passed. The diagnostic runs all landed on Neoverse-N2 CPUs. Nobody
-  recorded the CPU of the failing jobs.
-
-**Ruled out locally** (all in Docker on arm64, none reproduced it):
-- Debian clang 19: 40 WIA conversions and compares in a loop.
-- Ubuntu 24.04 clang 18 (CI's compiler), with CI's exact build and test
-  commands, and with environment sizes padded from 0 to 4 KB.
-- `MALLOC_PERTURB_` with several values, when writing and when reading.
-- valgrind `--track-origins=yes` on writing and reading WIA with a clang `-g`
-  build: no invalid reads or uninitialised values. The only report was a
-  `memcpy` whose source and destination are the *same* address, which is
-  harmless (still worth finding: it suggests a copy that could also be called
-  with partly overlapping buffers).
-
-**Leading theories.**
-1. *Uninitialised memory or an out-of-bounds read* in the WIA writer whose
-   contents depend on the process environment (the branch and tag runs differ
-   in `GITHUB_REF` and similar variables) or on code layout.
-2. *An overlapping `memcpy`.* glibc picks its `memcpy` per CPU, and GitHub's
-   arm64 pool may mix CPU types, so the same binary could behave differently
-   on different hosts.
-3. *CPU-dependent code in OpenSSL's SHA1* (CI links it; see above). Unlikely
-   to be wrong itself, but a bug in how `wit` calls it could show up on only
-   some CPUs.
-
-clang warns about `-Waddress-of-packed-member` in `src/lib-wia.c` (e.g.
-`&disc->raw_data_size` and `&disc->group_size` passed to `write_data`). Unaligned
-access is legal on arm64, so this is probably not it, but it's in the right
-code.
-
-**Suggested next steps.**
-1. Build with clang sanitizers and run `make check`:
-   `XFLAGS='-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer'`
-   (ASan reports `memcpy-param-overlap`), then separately
-   `-fsanitize=memory -fsanitize-memory-track-origins` (MemorySanitizer
-   finds uninitialised reads that valgrind can miss; build without OpenSSL,
-   zlib and FUSE so every library is instrumented). The Makefile strips
-   binaries; turn that off for readable reports.
-2. Add a CI step that logs the CPU (`lscpu`, `grep -m1 'CPU part' /proc/cpuinfo`)
-   so a future failure can be tied to hardware.
-3. If the sanitizers find nothing, add a manually triggered workflow that
-   runs the WIA tests with clang on 20 or so arm64 runners at once. Arm64
-   runners are free for public repos.
-
-**Evidence already in place.** When a `wit CMP` test fails, `run-tests.sh`
-reruns it with `-vv` and prints where the images differ. CI uploads the
-small files of failed tests as the `failed-test-files-*` artifact.
-The failed job logs (job IDs 142905107634 and 142917445025) are on GitHub
-for about 90 days.
-
-**Impact.** Release tarballs are built with gcc, which has never failed this
-test on either architecture.
+  This is how the "WIA wrong on arm64 with clang, in CI only" failures of
+  run 46720728042 were found: about 4% of composed discs failed there. The
+  cause was sparse writing (`SparseHelper` in `lib-sf.c`), which skips zeros
+  at both ends of a write buffer, while WIA prefills its partition buffer
+  with a non-zero empty sector. It hit arm64 with clang most because only
+  non-x86 code handles unaligned buffers bytewise, and clang's buffer was
+  unaligned; with gcc and on x86_64 it needed a zero 32-bit word at a buffer
+  edge. Fixed in `WriteWIA()`; the test is "WIA keeps zeros at sector edges".
+- `SparseHelper` is only safe for formats whose untouched areas read as
+  zeros. Keep that in mind when a write function prefills a buffer.
+- clang warns about `-Waddress-of-packed-member` in `src/lib-wia.c`. Unaligned
+  access is legal on arm64 and x86_64, so it is harmless there.
