@@ -71,7 +71,10 @@ fi
 
 function webget()
 {
-    if which wget >/dev/null 2>&1
+    if [[ $1 = file://* ]]
+    then
+	cat -- "${1#file://}"
+    elif which wget >/dev/null 2>&1
     then
 	wget -qO- "$1"
     elif which curl >/dev/null 2>&1
