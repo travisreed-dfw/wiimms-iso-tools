@@ -1134,6 +1134,10 @@ int SubstFileName
     else
 	*src_path = 0;
 
+    // last directory of the source path (e.g. 'dirname' of /a/dirname/x.wbfs)
+    ccp dir_name = strrchr(src_path,'/');
+    dir_name = dir_name ? dir_name + 1 : src_path;
+
     if ( !disc_name || !*disc_name )
 	disc_name = id6 && *id6 ? id6 : pure_name;
     ccp title = GetTitle(id6,disc_name);
@@ -1164,6 +1168,7 @@ int SubstFileName
 	{ 't', 'T', 0, title },
 	{ 'e', 'E', 0, oft_info[oft].ext1+1 },
 	{ 'p', 'P', 1, src_path },
+	{ 'd', 'D', 0, dir_name },
 	{ 'f', 'F', 1, fname },
 	{ 'g', 'G', 1, pure_name },
 	{ 'h', 'H', 1, ext },
