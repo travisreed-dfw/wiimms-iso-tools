@@ -86,7 +86,7 @@ jobs:
           # distrib does its own static build from a clean tree. It isn't
           # parallel-safe and must not reuse objects from a normal build.
           make -C project distrib
-          mv project/wit-*-linux.tar.gz "wit-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz"
+          mv project/wit-v*.tar.gz "wit-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: wit-linux-${{ matrix.arch }}
