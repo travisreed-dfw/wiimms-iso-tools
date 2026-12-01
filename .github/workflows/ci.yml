@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEPS: build-essential clang libfuse-dev libncurses-dev zlib1g-dev libbz2-dev
+
+jobs:
+  test:
+    name: test (${{ matrix.arch }}, ${{ matrix.cc }}${{ matrix.xflags && ', lto' || '' }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     arch: x86_64, cc: gcc }
+          - { os: ubuntu-24.04,     arch: x86_64, cc: clang }
+          - { os: ubuntu-24.04-arm, arch: arm64,  cc: gcc }
+          - { os: ubuntu-24.04-arm, arch: arm64,  cc: clang }
+          # LTO with type checks catches mismatched declarations (#27)
+          - os: ubuntu-24.04
+            arch: x86_64
+            cc: gcc
+            xflags: -flto=auto -Werror=odr -Werror=lto-type-mismatch -Werror=format-security
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
+      - name: build
+        run: make -C project -j"$(nproc)" CC=${{ matrix.cc }}
+        env:
+          XFLAGS: ${{ matrix.xflags }}
+          LDFLAGS: ${{ matrix.xflags && '-flto=auto' || '' }}
+      - name: test
+        run: make -C project check CC=${{ matrix.cc }}
+
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
+      - run: make -C project -j"$(nproc)"
+      - name: install
+        run: |
+          sudo make -C project install
+          wit --version
+      - name: update titles
+        run: |
+          printf 'WTST01 = Test Game\n' > /tmp/titles.txt
+          sudo env WIT_TITLES_URI=file:///tmp/titles.txt wit GETTITLES
+          grep -q '^WTST01' /usr/local/share/wit/titles.txt
+      - name: uninstall
+        run: |
+          sudo project/uninstall.sh --yes
+          ! command -v wit
+          test ! -e /usr/local/share/wit
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: shellcheck -S warning project/tests/run-tests.sh project/setup/uninstall.sh
+
+  release-build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, install, lint]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
+      - name: build static distribution
+        run: |
+          make -C project -j"$(nproc)" distrib
+          mv project/wit-*-linux.tar.gz "wit-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wit-linux-${{ matrix.arch }}
+          path: wit-*.tar.gz
+
+  release:
+    needs: release-build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum wit-*.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" wit-*.tar.gz SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --generate-notes
