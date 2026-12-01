@@ -778,44 +778,8 @@ enumError Dump_DOL
 	ntoh_dol_header(&dol,&dol);
 
 	MemMap_t mm1, mm2, mm3;
-	InitializeMemMap(&mm1);
-	InitializeMemMap(&mm2);
-	InitializeMemMap(&mm3);
-	MemMapItem_t * mi = InsertMemMap(&mm1,0,sizeof(dol_header_t));
-	StringCopyS(mi->info,sizeof(mi->info),"DOL header");
-	mi = InsertMemMap(&mm1,sf->file_size,0);
-	StringCopyS(mi->info,sizeof(mi->info),"--- end of file ---");
-
-	int i;
-	for ( i = 0; i < DOL_N_SECTIONS; i++ )
-	{
-	    const u32 size = dol.sect_size[i];
-	    if (size)
-	    {
-		const u32 off  = dol.sect_off[i];
-		const u32 addr = dol.sect_addr[i];
-
-		char buf[sizeof(mi->info)], buf3[sizeof(mi->info)];
-		if ( i < DOL_N_TEXT_SECTIONS )
-		{
-		    snprintf(buf,sizeof(buf),"text section T%u",i);
-		    snprintf(buf3,sizeof(buf3),"%8x : T%u",addr-off,i);
-		}
-		else
-		{
-		    const int j = i - DOL_N_TEXT_SECTIONS;
-		    snprintf(buf,sizeof(buf),"data section D%u",j);
-		    snprintf(buf3,sizeof(buf3),"%8x : D%u",addr-off,j);
-		}
-
-		mi = InsertMemMap(&mm1,off,size);
-		strcpy(mi->info,buf);
-		mi = InsertMemMap(&mm2,addr,size);
-		strcpy(mi->info,buf);
-		mi = InsertMemMap(&mm3,addr,size);
-		strcpy(mi->info,buf3);
-	    }
-	}
+	MemMapItem_t *mi;
+	SetupDolMemMaps(&mm1,&mm2,&mm3,&dol,sf->file_size);
 
 	if ( dump_mode & 2 )
 	{

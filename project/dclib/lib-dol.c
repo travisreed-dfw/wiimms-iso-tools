@@ -371,6 +371,66 @@ u32 FindFreeBssSpaceDOL
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 
+void SetupDolMemMaps
+(
+    MemMap_t		*file_map,	// file offsets of header and sections
+    MemMap_t		*addr_map,	// load addresses of the sections
+    MemMap_t		*delta_map,	// load addresses, info = address-offset delta
+    const dol_header_t	*dol,		// DOL header in local endian
+    uint		file_size	// 0 or size of file (adds an end marker)
+)
+{
+    DASSERT(file_map);
+    DASSERT(addr_map);
+    DASSERT(delta_map);
+    DASSERT(dol);
+
+    InitializeMemMap(file_map);
+    InitializeMemMap(addr_map);
+    InitializeMemMap(delta_map);
+
+    MemMapItem_t * mi = InsertMemMap(file_map,0,sizeof(dol_header_t));
+    StringCopyS(mi->info,sizeof(mi->info),"DOL header");
+    if (file_size)
+    {
+	mi = InsertMemMap(file_map,file_size,0);
+	StringCopyS(mi->info,sizeof(mi->info),"--- end of file ---");
+    }
+
+    int i;
+    for ( i = 0; i < DOL_N_SECTIONS; i++ )
+    {
+	const u32 size = dol->sect_size[i];
+	if (size)
+	{
+	    const u32 off  = dol->sect_off[i];
+	    const u32 addr = dol->sect_addr[i];
+
+	    char buf[sizeof(mi->info)], buf3[sizeof(mi->info)];
+	    if ( i < DOL_N_TEXT_SECTIONS )
+	    {
+		snprintf(buf,sizeof(buf),"text section T%u",i);
+		snprintf(buf3,sizeof(buf3),"%8x : T%u",addr-off,i);
+	    }
+	    else
+	    {
+		const int j = i - DOL_N_TEXT_SECTIONS;
+		snprintf(buf,sizeof(buf),"data section D%u",j);
+		snprintf(buf3,sizeof(buf3),"%8x : D%u",addr-off,j);
+	    }
+
+	    mi = InsertMemMap(file_map,off,size);
+	    strcpy(mi->info,buf);
+	    mi = InsertMemMap(addr_map,addr,size);
+	    strcpy(mi->info,buf);
+	    mi = InsertMemMap(delta_map,addr,size);
+	    strcpy(mi->info,buf3);
+	}
+    }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
 void DumpDolHeader
 (
     FILE		* f,		// dump to this file
@@ -392,47 +452,8 @@ void DumpDolHeader
     ntoh_dol_header(&dol,dol_head);
 
     MemMap_t mm1, mm2, mm3;
-    InitializeMemMap(&mm1);
-    InitializeMemMap(&mm2);
-    InitializeMemMap(&mm3);
-    MemMapItem_t * mi = InsertMemMap(&mm1,0,sizeof(dol_header_t));
-    StringCopyS(mi->info,sizeof(mi->info),"DOL header");
-    if (file_size)
-    {
-	mi = InsertMemMap(&mm1,file_size,0);
-	StringCopyS(mi->info,sizeof(mi->info),"--- end of file ---");
-    }
-
-    int i;
-    for ( i = 0; i < DOL_N_SECTIONS; i++ )
-    {
-	const u32 size = dol.sect_size[i];
-	if (size)
-	{
-	    const u32 off  = dol.sect_off[i];
-	    const u32 addr = dol.sect_addr[i];
-
-	    char buf[sizeof(mi->info)], buf3[sizeof(mi->info)];
-	    if ( i < DOL_N_TEXT_SECTIONS )
-	    {
-		snprintf(buf,sizeof(buf),"text section T%u",i);
-		snprintf(buf3,sizeof(buf3),"%8x : T%u",addr-off,i);
-	    }
-	    else
-	    {
-		const int j = i - DOL_N_TEXT_SECTIONS;
-		snprintf(buf,sizeof(buf),"data section D%u",j);
-		snprintf(buf3,sizeof(buf3),"%8x : D%u",addr-off,j);
-	    }
-
-	    mi = InsertMemMap(&mm1,off,size);
-	    strcpy(mi->info,buf);
-	    mi = InsertMemMap(&mm2,addr,size);
-	    strcpy(mi->info,buf);
-	    mi = InsertMemMap(&mm3,addr,size);
-	    strcpy(mi->info,buf3);
-	}
-    }
+    MemMapItem_t *mi;
+    SetupDolMemMaps(&mm1,&mm2,&mm3,&dol,file_size);
 
     if ( print_mode & 1 )
     {

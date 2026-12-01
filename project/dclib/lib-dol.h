@@ -215,6 +215,17 @@ u32 FindFreeBssSpaceDOL
 
 ///////////////////////////////////////////////////////////////////////////////
 
+void SetupDolMemMaps
+(
+    MemMap_t		*file_map,	// file offsets of header and sections
+    MemMap_t		*addr_map,	// load addresses of the sections
+    MemMap_t		*delta_map,	// load addresses, info = address-offset delta
+    const dol_header_t	*dol,		// DOL header in local endian
+    uint		file_size	// 0 or size of file (adds an end marker)
+);
+
+///////////////////////////////////////////////////////////////////////////////
+
 void DumpDolHeader
 (
     FILE		* f,		// dump to this file
