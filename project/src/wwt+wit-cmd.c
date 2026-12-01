@@ -86,7 +86,7 @@ void cmd_version_section ( bool sect_header, ccp name_short, ccp name_long )
 
 static void print_version_section ( bool print_sect_header )
 {
-    #if IS_WWT
+ #if IS_WWT
     cmd_version_section(print_sect_header,WWT_SHORT,WWT_LONG);
  #else
     cmd_version_section(print_sect_header,WIT_SHORT,WIT_LONG);
