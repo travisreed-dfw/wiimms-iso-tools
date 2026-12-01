@@ -67,6 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: shellcheck -S warning project/tests/run-tests.sh project/setup/uninstall.sh
+      - run: python3 project/tests/check-encoding.py
 
   release-build:
     if: startsWith(github.ref, 'refs/tags/v')

@@ -252,7 +252,7 @@ __attribute__ ((__format__(__printf__,1,2)));
 //        Print out current line and source if TRACING is defined.
 //
 //     TRACE_SIZEOF ( object_or_type );
-//        Print out `sizeof(object_or_type)´ if TRACING is defined.
+//        Print out `sizeof(object_or_type)Â´ if TRACING is defined.
 //
 //     ASSERT(cond);
 //	  If condition is false: print info and exit program.

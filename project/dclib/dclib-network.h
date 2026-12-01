@@ -117,11 +117,11 @@ bool ResolveHostMem
 typedef enum PrintModeIP_t
 {
     // characters for ScanPrintModeIP(): nria
-    PMIP_NEVER		= 0x000,  ///< '/Bits' unterdrücken.
+    PMIP_NEVER		= 0x000,  ///< '/Bits' unterdrÃ¼cken.
     PMIP_RELEVANT	= 0x001,  ///< '/Bits' nur falls relevant.
     PMIP_IF_SET		= 0x002,  ///< '/Bits' nur falls gesetzt.
     PMIP_ALWAYS		= 0x003,  ///< '/Bits' immer ausgeben.
-     PMIP_M_BITS	= 0x003,  ///< Maske für Bit-Modi.
+     PMIP_M_BITS	= 0x003,  ///< Maske fÃ¼r Bit-Modi.
 
     // characters for ScanPrintModeIP(): psmb
     PMIP_PORT		= 0x004,  ///< Flag: Print port if >0.
@@ -137,7 +137,7 @@ typedef enum PrintModeIP_t
     PMIP_1DOT		= 0x400,  ///< Print IPv4 as "1.2" (A-Class notation).
     PMIP_2DOTS		= 0x800,  ///< Print IPv4 as "1.2.3" (B-Class notation).
     PMIP_3DOTS		=     0,  ///< Print IPv4 as "1.2.3.4" (C-Class notation, default).
-     PMIP_M_DOTS	= 0xc00   ///< Maske für Dot-Modi.
+     PMIP_M_DOTS	= 0xc00   ///< Maske fÃ¼r Dot-Modi.
 }
 PrintModeIP_t;
 
@@ -219,14 +219,14 @@ ccp PrintNamesIP ( const NamesIP_t *nip );
 
 enum
 {
-    IP_SIZE_ADDR	= 39,	///< Maximale Zeichenlänge einer Adresse ohne Maske.
-    IP_SIZE_ADDR_MASK	= 43,	///< Maximale Zeichenlänge einer Adresse mit Maske.
-    IP_SIZE_PREFIX	= 22,	///< Maximale Zeichenlänge einer Adresse, die mit MaskPrefixMIP() gekürzt wurde.
-    IP_SIZE_ADDR_BIN	= 22,	///< Size für eine binäre IP (ohne Maske).
+    IP_SIZE_ADDR	= 39,	///< Maximale ZeichenlÃ¤nge einer Adresse ohne Maske.
+    IP_SIZE_ADDR_MASK	= 43,	///< Maximale ZeichenlÃ¤nge einer Adresse mit Maske.
+    IP_SIZE_PREFIX	= 22,	///< Maximale ZeichenlÃ¤nge einer Adresse, die mit MaskPrefixMIP() gekÃ¼rzt wurde.
+    IP_SIZE_ADDR_BIN	= 22,	///< Size fÃ¼r eine binÃ¤re IP (ohne Maske).
 
-    IP_SIZE_BINIP_C	= 20,	///< Size für binäres Tupel (padding,ipvers,bits,addr).
-    IP_SIZE_BINIP	= 18,	///< Size für binäres Tupel (ipvers,bits,addr).
-    IP_OFFSET_BINIP	=  2,	///< Offset für DB-Transfer.
+    IP_SIZE_BINIP_C	= 20,	///< Size fÃ¼r binÃ¤res Tupel (padding,ipvers,bits,addr).
+    IP_SIZE_BINIP	= 18,	///< Size fÃ¼r binÃ¤res Tupel (ipvers,bits,addr).
+    IP_OFFSET_BINIP	=  2,	///< Offset fÃ¼r DB-Transfer.
 };
 
 ///////////////////////////////////////////////////////////////////////////////
