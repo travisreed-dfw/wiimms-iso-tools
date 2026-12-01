@@ -284,10 +284,9 @@ enumError cmd_gettitles()
 
  #else
 
-    if (chdir(SHARE_PATH))
-	return ERROR0(ERR_CANT_OPEN,"Can't change directory: %s\n",SHARE_PATH);
-
-    system("./load-titles.sh");
+    if ( system(SHARE_PATH "/load-titles.sh") != 0 )
+	return ERROR0(ERR_CANT_CREATE,"Loading the title files failed: %s\n",
+			SHARE_PATH "/load-titles.sh");
 
  #endif
 

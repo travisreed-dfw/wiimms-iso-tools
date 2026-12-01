@@ -32,10 +32,19 @@ NEEDED="wit tr"
 
 BASE_PATH="@@INSTALL-PATH@@"
 SHARE_PATH="@@SHARE-PATH@@"
-URI_TITLES=@@URI-TITLES@@
+export PATH="$BASE_PATH/bin:$PATH"   # use the installed wit
+URI_TITLES="${WIT_TITLES_URI:-@@URI-TITLES@@}"   # override for testing
 LANGUAGES="@@LANGUAGES@@"
 
+# Work in ./share when called from make (the build tree), otherwise in a
+# temporary directory: the installed share directory is usually read-only
+# for normal users.
 SHARE_DIR=./share
+[[ $1 = --make || $1 = --cygwin ]] || {
+    SHARE_DIR="$(mktemp -d)" || exit 1
+    trap 'rm -rf "$SHARE_DIR"' EXIT
+    cp -p "$SHARE_PATH"/titles*.txt "$SHARE_DIR" 2>/dev/null
+}
 
 #------------------------------------------------------------------------------
 
@@ -140,10 +149,15 @@ done
 if (( !MAKE && !CYGWIN ))
 then
     echo "*** install titles to $SHARE_PATH"
-    mkdir -p "$SHARE_PATH"
-    cp -p "$SHARE_DIR"/titles*.txt "$SHARE_PATH"
+    SUDO=
+    mkdir -p "$SHARE_PATH" 2>/dev/null
+    if [[ ! -w $SHARE_PATH ]]
+    then
+	echo "*** need root privileges to write $SHARE_PATH => try sudo ***"
+	SUDO=sudo
+    fi
+    $SUDO mkdir -p "$SHARE_PATH" \
+	&& $SUDO cp "$SHARE_DIR"/titles*.txt "$SHARE_PATH" \
+	|| exit 1
 fi
-
-# remove a possible temp dir in SHARE_PATH
-((CYGWIN)) || rm -rf "$SHARE_PATH/$SHARE_DIR"
 
