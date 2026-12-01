@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  DEPS: build-essential clang libfuse-dev libncurses-dev zlib1g-dev libbz2-dev
+  DEPS: build-essential clang libfuse-dev libncurses-dev zlib1g-dev
 
 jobs:
   test:

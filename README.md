@@ -1,41 +1,201 @@
-# Wiimms ISO Tools
+# Wiimms ISO Tools (community fork)
 
-    ****************************************
-    *    __            __ _ ___________    *
-    *    \ \          / /| |____   ____|   *
-    *     \ \        / / | |    | |        *
-    *      \ \  /\  / /  | |    | |        *
-    *       \ \/  \/ /   | |    | |        *
-    *        \  /\  /    | |    | |        *
-    *         \/  \/     |_|    |_|        *
-    *                                      *
-    *           Wiimms ISO Tools           *
-    *         https://wit.wiimm.de/        *
-    *                                      *
-    ****************************************
+[![CI](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml)
 
-»Wiimms ISO Tools« is a set of command line tools to extract,
-modify and create Wii and GameCube ISO images and WBFS containers.
-Development started in 2009.
-See https://wit.wiimm.de/ for more details, documentation and downloads.
+Command line tools for Linux to list, verify, convert, extract, compose, patch
+and rename Wii and GameCube disc images, and to manage WBFS drives.
 
-<dl>
-<dt>Note:</dt>
-<dd>
-This is only a copy of Wiimms private SVN repository.
-Only official releases are exported to <i>GitHub</i>.
-Therefor merge requests can not imported directly and must be included manually.
-</dd>
+This is a maintained fork of [Wiimm/wiimms-iso-tools](https://github.com/Wiimm/wiimms-iso-tools)
+by Dirk Clemens (Wiimm), whose last release was 3.05a in 2022. It merges the
+pull requests that were sent upstream, fixes open issues, and adds tests, CI
+and Linux release builds. See [What changed](#what-changed-in-this-fork).
 
-<dt>License:</dt>
-<dd>
-This program is free software;
-you can redistribute it and/or modify it under the terms of the
-GNU General Public License as published by the Free Software Foundation;
-either version 2 of the License, or (at your option) any later version.
+The original documentation at <https://wit.wiimm.de/> still describes all
+commands and options.
 
-See file project/gpl-2.0.txt or http://www.gnu.org/licenses/gpl-2.0.txt for details.
-</dd>
-</dl>
+## Tools
 
-*Wiimm, 2020-08-22*
+| Tool    | Purpose |
+|---------|---------|
+| `wit`   | Wiimms ISO Tool: list, verify, convert, extract, compose, patch and rename disc images |
+| `wwt`   | Wiimms WBFS Tool: format WBFS drives and partitions; add, extract, remove and check discs |
+| `wdf`   | Pack and unpack WDF and CISO, unpack WIA, dump all of them and GCZ (also installed as `wdf-cat` and `wdf-dump`) |
+| `wfuse` | Mount a disc image, WBFS file or WBFS partition as a file system (needs FUSE) |
+
+Image formats:
+
+| Format | Extension | Read | Write | Notes |
+|--------|-----------|:----:|:-----:|-------|
+| ISO    | `.iso`    | ✓ | ✓ | plain image, written as a sparse file |
+| WBFS   | `.wbfs`   | ✓ | ✓ | single-disc WBFS files and WBFS drives |
+| WDF    | `.wdf`    | ✓ | ✓ | Wii Disc Format v1 and v2 |
+| WIA    | `.wia`    | ✓ | ✓ | compressed: none, purge, bzip2, lzma, lzma2 |
+| CISO   | `.ciso`, `.wbi` | ✓ | ✓ | compact ISO |
+| GCZ    | `.gcz`    | ✓ | ✓ | Dolphin's compressed format, needs zlib |
+| FST    | directory | ✓ | ✓ | an extracted disc; `wit` composes it back into an image |
+
+RVZ and NKit images are not supported.
+
+## Install
+
+### Release build
+
+Each [release](https://github.com/travisreed-dfw/wiimms-iso-tools/releases)
+has static builds for Linux x86_64 and arm64:
+
+```sh
+tar xzf wit-<version>-linux-x86_64.tar.gz
+cd wit-*-linux
+./install.sh          # installs to /usr/local, uses sudo if needed
+```
+
+`./uninstall.sh` removes it again.
+
+### Build from source
+
+Install a C compiler, GNU make and the libraries:
+
+```sh
+# Debian / Ubuntu
+sudo apt install build-essential libncurses-dev zlib1g-dev libfuse-dev
+
+# Fedora
+sudo dnf install gcc make ncurses-devel zlib-devel fuse-devel
+
+# Arch Linux
+sudo pacman -S base-devel ncurses zlib fuse2
+```
+
+zlib is only needed for GCZ and FUSE only for `wfuse`; the rest builds without
+them. bzip2 and LZMA are bundled.
+
+Build, test and install:
+
+```sh
+cd project
+make                  # or: make CC=clang
+make check            # run the test suite
+sudo make install     # installs to /usr/local
+```
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `CC`     | `gcc`   | C compiler; `clang` works too |
+| `PREFIX` | `/usr/local` | install location. The share path is compiled in, so pass it to `make` as well as `make install` |
+| `XFLAGS` | | extra compiler flags, e.g. `XFLAGS=-flto=auto` |
+
+`make uninstall` (or `./uninstall.sh --yes`) removes the installed files, and
+`make help` lists the other targets.
+
+After installing, `wit GETTITLES` downloads current game titles from
+[GameTDB](https://www.gametdb.com/).
+
+## Quick start
+
+```sh
+wit LIST-L ~/wii                      # list all images in a directory
+wit VERIFY game.wbfs                  # check hashes and signatures
+wit COPY game.iso game.wbfs --wbfs    # convert (also --wdf, --wia, --ciso, --gcz, --iso)
+wit COPY game.iso game.wia --wia=lzma # convert with a chosen compression
+wit EXTRACT game.wbfs game-dir        # extract files and system data
+wit COPY game-dir new.wbfs --wbfs     # compose an image from an extracted disc
+wit CMP a.iso b.wbfs                  # compare the content of two images
+wit DUMP game.wbfs                    # show IDs, region, partitions and files
+
+wit MOVE -r ~/wii '%y/%i.wbfs'        # rename to "Title [ID6]/ID6.wbfs"
+
+wwt FORMAT /dev/sdX1                  # make a WBFS partition (erases it!)
+wwt ADD -a game.iso                   # add to the WBFS drive found automatically
+wwt LIST -a                           # list discs on all WBFS drives
+```
+
+`wit HELP` lists every command and `wit HELP COPY` explains one.
+
+### File name escapes
+
+`COPY`, `MOVE` and the other commands that write images replace these escapes
+in the destination. If escapes are used, missing directories are created.
+`--esc` selects another escape character.
+
+| Escape | Replaced by |
+|--------|-------------|
+| `%i` | ID6 of the disc |
+| `%n` | name stored in the disc header |
+| `%t` | title from the title database, or `%n` if there is none |
+| `%e` | default extension of the output format, e.g. `wbfs` |
+| `%p` | directory of the source file |
+| `%d` | last directory name of the source path (new in this fork) |
+| `%f` | file name of the source; `%g` without and `%h` only the extension |
+| `%x` | `title [ID6].ext` |
+| `%y` | `title [ID6]` |
+| `%+` | `ID6.wbfs` for WBFS output, otherwise `%x` |
+
+## Tests
+
+`make check` runs [project/tests/run-tests.sh](project/tests/run-tests.sh).
+It builds a tiny synthetic Wii disc, so no game data is needed, and checks
+conversions to and from every format, extract and recompose, `wwt` on a WBFS
+file, and regression tests for the fixed issues.
+
+To also verify and round-trip your own images:
+
+```sh
+WIT_TEST_IMAGES=~/wii make check
+```
+
+The images are only read. Disc images are in `.gitignore`; never commit them.
+
+CI builds with gcc and clang on x86_64 and arm64, runs the tests, does an LTO
+build with type-mismatch checks, and tests install, `GETTITLES` and uninstall.
+Pushing a `v*` tag publishes release builds.
+
+## What changed in this fork
+
+Pull requests that were sent upstream:
+
+| PR | Change | Author |
+|----|--------|--------|
+| [#8](https://github.com/Wiimm/wiimms-iso-tools/pull/8)   | more robust `fallocate` detection | TobiX |
+| [#13](https://github.com/Wiimm/wiimms-iso-tools/pull/13) | ignore build outputs (the `.gitignore` part) | fpiesche |
+| [#14](https://github.com/Wiimm/wiimms-iso-tools/pull/14) | `"%s"` format strings for `-Werror=format-security` | trofi |
+| [#23](https://github.com/Wiimm/wiimms-iso-tools/pull/23) | keep more Latin-1 characters in file names | phacoxcll |
+| [#36](https://github.com/Wiimm/wiimms-iso-tools/pull/36) | build fixes for arm64 and non-GNU awk | thebillington |
+| [#37](https://github.com/Wiimm/wiimms-iso-tools/pull/37) | uninstall script, now generated like `install.sh` | sgrontflix |
+| [#38](https://github.com/Wiimm/wiimms-iso-tools/pull/38) | sort titles before loading them | alberic89 |
+
+PR #3 was already fixed in 3.05a. The Docker and CI parts of #13 and the
+macOS changes in #34 are replaced by the CI above.
+
+Issues fixed:
+
+| Issue | Fix |
+|-------|-----|
+| [#5](https://github.com/Wiimm/wiimms-iso-tools/issues/5)   | `MOVE '%X'` named games after their channel: a channel's ID4 line in the title file deleted the game's ID6 entry |
+| [#16](https://github.com/Wiimm/wiimms-iso-tools/issues/16) | `MOVE` creates missing directories like `COPY` |
+| [#19](https://github.com/Wiimm/wiimms-iso-tools/issues/19) | builds with clang (`make CC=clang`) |
+| [#27](https://github.com/Wiimm/wiimms-iso-tools/issues/27) | LTO builds failed because a stale copy of `dclib-utf8` declared functions with the wrong types |
+| [#29](https://github.com/Wiimm/wiimms-iso-tools/issues/29) | `DOLPATCH` accepts `0x`-prefixed hex in Riivolution XML |
+| [#30](https://github.com/Wiimm/wiimms-iso-tools/issues/30) | new `%d` escape for the source's directory name |
+| [#31](https://github.com/Wiimm/wiimms-iso-tools/issues/31) | `GETTITLES` works for normal users: it downloads to a temp directory and uses `sudo` only to install |
+| [#32](https://github.com/Wiimm/wiimms-iso-tools/issues/32) | `wwt` tried to open `/dev/0`, `/dev/1`, … on systems with LVM or LUKS (`dm-N`) devices |
+
+Not reproducible with 3.05a and later: #12 (file dates are kept; a test covers
+it) and #28 (auto-detected WBFS drives work; its log shows the `/dev/N` bug
+fixed by #32).
+
+Not planned: composing GameCube images (#24), RVZ (#9) and NKit (#10) support,
+and macOS or Windows builds (#18, #26). The remaining open issues are questions
+or feature requests.
+
+Also: code shared between `wit` and `wwt` instead of copied, dead code
+removed, `PREFIX` support and a `make uninstall` target.
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `make check` before opening a
+pull request and add a test with bug fixes.
+
+## License
+
+GPL-2.0-or-later, see [project/gpl-2.0.txt](project/gpl-2.0.txt).
+Copyright © 2009–2022 Dirk Clemens (Wiimm), plus the contributors listed above.

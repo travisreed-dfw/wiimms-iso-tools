@@ -84,7 +84,7 @@ eq "file list" "./files/hello.txt" "$(wit FILES t.iso | grep hello)"
 #------------------------------------------------------------------------------
 section "conversions round-trip"
 
-for fmt in wbfs wdf wia ciso
+for fmt in wbfs wdf wia ciso gcz
 do
     ok "ISO -> ${fmt^^}"		wit COPY -q t.iso "t.$fmt" "--$fmt"
     ok "${fmt^^} equals ISO"	wit CMP -q t.iso "t.$fmt"
