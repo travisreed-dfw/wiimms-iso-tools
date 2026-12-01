@@ -1,18 +1,18 @@
 wit v@@VERSION@@ r@@REV-NEXT@@ - @@@@-@@-@@
 
- - New debug command for wit and wwt: ARGTEST: Print all scanned arguments as
-   list. This helps to find out wrong parameters, especially for windows.
- - File ./sys/bi2.bin is optional now and will be created if missed.
- - File ./sys/bi2.bin offset 0x30 will be patched for a double layer image
-   if the source was a single layer image.
- - Bug fix: Command wit edit --ios=NUMBER did not mark the image as modified,
-   so the modified file was not written.
- - Bug fix: If only recursive sources (option --recurse) but no standard
-   sources were specified, then "wit EXTRACT" was terminated prematurely.
- - Options --source=PATH and --recurse=PATH support now wildcards. In this
-   case PATH is used as search pattern and all found files are added. In order
-   to use this variant, the calling shell must not interpret the wildcards.
-   Therefore, PATH must usually be enclosed in single or double quotes.
+ - Merged upstream pull requests #8, #14, #23, #36, #37, #38 and the
+   .gitignore part of #13. New: uninstall.sh and 'make uninstall'.
+ - Bug fix: A channel's ID4 line in a title file deleted the game's ID6
+   entry, so »wit MOVE %X« used channel names (#5).
+ - Bug fix: wit MOVE creates missing directories like COPY (#16).
+ - Bug fix: wwt tried to open /dev/0, /dev/1, ... on systems with device
+   mapper (LVM, LUKS) devices (#32).
+ - Bug fix: wit DOLPATCH accepts 0x-prefixed hex in Riivolution XML (#29).
+ - Bug fix: wit GETTITLES works for normal users (#31).
+ - Bug fix: LTO builds failed because of a stale copy of dclib-utf8 (#27).
+ - New escape %d: last directory name of the source path (#30).
+ - Builds with clang (make CC=clang) and honors PREFIX (#19).
+ - New test suite (make check) and Linux CI. Linux only.
 
 ~
 ~Known bugs:

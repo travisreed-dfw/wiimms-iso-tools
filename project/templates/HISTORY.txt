@@ -82,6 +82,23 @@ wit v3.04a r8427 - 2021-04-18
  - Patch option --wiimmfi supports the new patches required since March.
 
 
+wit v3.05a r8638 - 2022-08-27
+
+ - New debug command for wit and wwt: ARGTEST: Print all scanned arguments as
+   list. This helps to find out wrong parameters, especially for windows.
+ - File ./sys/bi2.bin is optional now and will be created if missed.
+ - File ./sys/bi2.bin offset 0x30 will be patched for a double layer image
+   if the source was a single layer image.
+ - Bug fix: Command wit edit --ios=NUMBER did not mark the image as modified,
+   so the modified file was not written.
+ - Bug fix: If only recursive sources (option --recurse) but no standard
+   sources were specified, then "wit EXTRACT" was terminated prematurely.
+ - Options --source=PATH and --recurse=PATH support now wildcards. In this
+   case PATH is used as search pattern and all found files are added. In order
+   to use this variant, the calling shell must not interpret the wildcards.
+   Therefore, PATH must usually be enclosed in single or double quotes.
+
+
 @@MODULE(last-history.txt)@@
 
 ~
