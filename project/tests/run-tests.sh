@@ -17,7 +17,15 @@ BIN="$(cd "${WIT_BIN:-$HERE/..}" && pwd)"
 export PATH="$BIN:$PATH"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# WIT_TEST_KEEP=DIR: keep the small files of failed runs (not the sparse ISOs)
+keep_files()
+{
+    [[ -n ${WIT_TEST_KEEP:-} ]] && ((fail)) || return 0
+    mkdir -p "$WIT_TEST_KEEP"
+    (cd "$WORK" && find . -maxdepth 1 -type f ! -name '*.iso' -size -50M \
+	-exec cp -p {} "$WIT_TEST_KEEP" \;)
+}
+trap 'keep_files; rm -rf "$WORK"' EXIT
 cd "$WORK" || exit 1
 
 pass=0
@@ -36,6 +44,11 @@ ok()	# NAME COMMAND...  -> passes if COMMAND exits with 0
     else
 	((fail++)); failed+=("$name"); printf '  FAIL  %s\n' "$name"
 	sed 's/^/        | /' "$WORK/out.log" | tail -15
+	if [[ $1 == wit && $2 == CMP ]]	# show where the images differ
+	then
+	    local args=("${@:3}")
+	    command wit --no-color CMP -vv "${args[@]/#-q/-v}" 2>&1 | tail -25 | sed 's/^/        > /'
+	fi
     fi
 }
 

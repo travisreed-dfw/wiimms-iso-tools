@@ -40,6 +40,13 @@ jobs:
           LDFLAGS: ${{ matrix.xflags && '-flto=auto' || '' }}
       - name: test
         run: make -C project check CC=${{ matrix.cc }}
+        env:
+          WIT_TEST_KEEP: ${{ runner.temp }}/failed-test-files
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-test-files-${{ matrix.arch }}-${{ matrix.cc }}${{ matrix.xflags && '-lto' || '' }}
+          path: ${{ runner.temp }}/failed-test-files
 
   install:
     runs-on: ubuntu-24.04
