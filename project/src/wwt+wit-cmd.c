@@ -145,6 +145,66 @@ static void hint_exit ( enumError stat )
     exit(stat);
 }
 
+///////////////////////////////////////////////////////////////////////////////
+
+#if IS_WWT
+  #define TOOL_UI InfoUI_wwt
+#else
+  #define TOOL_UI InfoUI_wit
+#endif
+
+static const KeywordTab_t * ScanCommand ( int argc, char ** argv )
+{
+    // Find the command at argv[optind]. A 'C' or 'C-' prefix enables colors.
+    // Verify the options used with the command; exit on errors.
+
+    if ( optind >= argc )
+    {
+	ERROR0(ERR_SYNTAX,"Missing command.\n");
+	hint_exit(ERR_SYNTAX);
+    }
+
+    int cmd_stat;
+    ccp arg = argv[optind];
+    const KeywordTab_t * cmd_ct = ScanKeyword(&cmd_stat,arg,CommandTab);
+    if ( !cmd_ct && cmd_stat < 2 && toupper((int)*arg) == 'C' )
+    {
+	if ( arg[1] == '-' )
+	{
+	    arg += 2;
+	    cmd_ct = ScanKeyword(&cmd_stat,arg,CommandTab);
+	}
+	else
+	{
+	    int cmd_stat2;
+	    cmd_ct = ScanKeyword(&cmd_stat2,arg+1,CommandTab);
+	}
+
+	if (cmd_ct)
+	{
+	    if (!opt_colorize)
+		opt_colorize = COLMD_ON;
+	    SetupColors();
+	}
+    }
+
+    if (!cmd_ct)
+    {
+	PrintKeywordError(CommandTab,argv[optind],cmd_stat,0,0);
+	hint_exit(ERR_SYNTAX);
+    }
+
+    TRACE("COMMAND FOUND: #%lld = %s\n",(u64)cmd_ct->id,cmd_ct->name1);
+    current_command = cmd_ct;
+
+    enumError err = VerifySpecificOptions(&TOOL_UI,cmd_ct);
+    if (err)
+	hint_exit(err);
+    WarnDepractedOptions(&TOOL_UI);
+
+    return cmd_ct;
+}
+
 //
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////		    command config & support		///////////////

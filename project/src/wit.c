@@ -4274,52 +4274,8 @@ enumError CheckCommand ( int argc, char ** argv )
 {
     TRACE("CheckCommand(%d,) optind=%d\n",argc,optind);
 
-    if ( optind >= argc )
-    {
-	ERROR0(ERR_SYNTAX,"Missing command.\n");
-	hint_exit(ERR_SYNTAX);
-    }
-
-    int cmd_stat;
-    ccp arg = argv[optind];
-    const KeywordTab_t * cmd_ct = ScanKeyword(&cmd_stat,arg,CommandTab);
-    if ( !cmd_ct && cmd_stat < 2 && toupper((int)*arg) == 'C' )
-    {
-	if ( arg[1] == '-' )
-	{
-	    arg += 2;
-	    cmd_ct = ScanKeyword(&cmd_stat,arg,CommandTab);
-	}
-	else
-	{
-	    int cmd_stat2;
-	    cmd_ct = ScanKeyword(&cmd_stat2,arg+1,CommandTab);
-	}
-
-	if (cmd_ct)
-	{
-	    if (!opt_colorize)
-		opt_colorize = COLMD_ON;
-	    SetupColors();
-	}
-    }
-
-    if (!cmd_ct)
-    {
-	PrintKeywordError(CommandTab,argv[optind],cmd_stat,0,0);
-	hint_exit(ERR_SYNTAX);
-    }
-
-    TRACE("COMMAND FOUND: #%lld = %s\n",(u64)cmd_ct->id,cmd_ct->name1);
-    current_command = cmd_ct;
-
-//    if (!allow_all)
-//    {
-	enumError err = VerifySpecificOptions(&InfoUI_wit,cmd_ct);
-	if (err)
-	    hint_exit(err);
-//    }
-    WarnDepractedOptions(&InfoUI_wit);
+    const KeywordTab_t * cmd_ct = ScanCommand(argc,argv);
+    enumError err = ERR_OK;
 
     if ( cmd_ct->id != CMD_ARGTEST )
     {
