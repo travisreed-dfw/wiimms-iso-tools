@@ -3655,6 +3655,20 @@ static enumError cmd_remove()
 ///////////////			command MOVE			///////////////
 ///////////////////////////////////////////////////////////////////////////////
 
+static int rename_mkdir ( ccp src, ccp dest, bool create_directory )
+{
+    // rename(); on failure create the missing directories and try again
+    int stat = rename(src,dest);
+    if ( stat && create_directory )
+    {
+	CreatePath(dest,false);
+	stat = rename(src,dest);
+    }
+    return stat;
+}
+
+//-----------------------------------------------------------------------------
+
 enumError exec_move ( SuperFile_t * fi, Iterator_t * it )
 {
     DASSERT(fi);
@@ -3756,22 +3770,12 @@ enumError exec_move ( SuperFile_t * fi, Iterator_t * it )
 			WFile_t * f = fi->f.split_f[i];
 			DASSERT(f);
 			PRINT("rename %s -> %s\n",f->fname,dest);
-			stat = rename(f->fname,dest);
-			if ( stat && opt_mkdir )
-			{
-			    CreatePath(dest,false);
-			    stat = rename(f->fname,dest);
-			}
+			stat = rename_mkdir(f->fname,dest,fo.f.create_directory);
 		    }
 		}
 		else
 		{
-		    stat = rename(fi->f.fname,fo.f.fname);
-		    if ( stat && opt_mkdir )
-		    {
-			CreatePath(fo.f.fname,false);
-			stat = rename(fi->f.fname,fo.f.fname);
-		    }
+		    stat = rename_mkdir(fi->f.fname,fo.f.fname,fo.f.create_directory);
 		}
 		if (stat)
 		    return ERROR1(ERR_CANT_CREATE,
