@@ -869,6 +869,13 @@ templates.sed: Makefile
 #
 #--------------------------
 
+.PHONY : check
+check: all
+	@printf "$(LOGFORMAT)" run tests/run-tests.sh ""
+	@./tests/run-tests.sh
+
+#--------------------------
+
 .PHONY : test
 test:
 	@printf "$(LOGFORMAT)" enable test "-> define -DTEST"
@@ -1043,6 +1050,7 @@ help:
 	@echo  " make clean+	make clean & rm test_files & rm template_output"
 	@echo  ""
 	@echo  " make debug	enable '-DDEBUG'"
+	@echo  " make check	build and run the test suite (tests/run-tests.sh)"
 	@echo  " make test	enable '-DTEST'"
 	@echo  " make new	enable '-DNEW_FEATURES'"
 	@echo  " make old	enable '-DOLD_FEATURES'"

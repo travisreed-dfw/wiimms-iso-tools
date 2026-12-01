@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+#
+# Test suite for Wiimms ISO Tools. Run it with 'make check' or directly:
+#
+#   tests/run-tests.sh                  # synthetic disc only (used by CI)
+#   WIT_TEST_IMAGES=DIR tests/run-tests.sh
+#                                       # also test every *.wbfs/*.iso in DIR
+#
+# WIT_BIN selects the directory with the built tools (default: project/).
+# Disc images in WIT_TEST_IMAGES are only read, never modified or copied
+# outside the temporary work directory.
+
+set -u
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BIN="$(cd "${WIT_BIN:-$HERE/..}" && pwd)"
+export PATH="$BIN:$PATH"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+cd "$WORK" || exit 1
+
+pass=0
+fail=0
+failed=()
+
+#------------------------------------------------------------------------------
+# helpers
+
+ok()	# NAME COMMAND...  -> passes if COMMAND exits with 0
+{
+    local name="$1"; shift
+    if "$@" >"$WORK/out.log" 2>&1
+    then
+	((pass++)); printf '  ok    %s\n' "$name"
+    else
+	((fail++)); failed+=("$name"); printf '  FAIL  %s\n' "$name"
+	sed 's/^/        | /' "$WORK/out.log" | tail -15
+    fi
+}
+
+eq()	# NAME EXPECTED ACTUAL
+{
+    if [[ $2 == "$3" ]]
+    then
+	((pass++)); printf '  ok    %s\n' "$1"
+    else
+	((fail++)); failed+=("$1"); printf '  FAIL  %s\n        | expected: %s\n        | actual:   %s\n' "$1" "$2" "$3"
+    fi
+}
+
+section() { printf '\n== %s\n' "$*"; }
+
+wit() { command wit --no-color "$@"; }
+wwt() { command wwt --no-color "$@"; }
+
+#------------------------------------------------------------------------------
+section "tools"
+
+for tool in wit wwt wdf wfuse
+do
+    [[ $tool = wfuse && ! -x $BIN/wfuse ]] && continue	# needs libfuse
+    ok "$tool --version" command $tool --version
+done
+ok "wit HELP" command wit HELP
+
+#------------------------------------------------------------------------------
+section "partition scanner (#32)"
+
+eq "sda"	"sda"		"$(wtest PARTLINE '   8        0  976762584 sda' 2>/dev/null | tail -1)"
+eq "nvme"	"nvme1n1p2"	"$(wtest PARTLINE ' 259        2  499039232 nvme1n1p2' 2>/dev/null | tail -1)"
+eq "dm-0"	"dm-0"		"$(wtest PARTLINE ' 253        0  487373824 dm-0' 2>/dev/null | tail -1)"
+eq "header"	"-"		"$(wtest PARTLINE 'major minor  #blocks  name' 2>/dev/null | tail -1)"
+
+#------------------------------------------------------------------------------
+section "compose a synthetic disc"
+
+python3 "$HERE/make-test-disc.py" fst
+ok "compose ISO from directory"	wit COPY -q fst t.iso
+ok "verify ISO"			wit VERIFY -q t.iso
+eq "disc ID"	"WTST01"	"$(wit ID6 t.iso)"
+eq "file list" "./files/hello.txt" "$(wit FILES t.iso | grep hello)"
+
+#------------------------------------------------------------------------------
+section "conversions round-trip"
+
+for fmt in wbfs wdf wia ciso
+do
+    ok "ISO -> ${fmt^^}"		wit COPY -q t.iso "t.$fmt" "--$fmt"
+    ok "${fmt^^} equals ISO"	wit CMP -q t.iso "t.$fmt"
+    ok "${fmt^^} -> ISO"		wit COPY -q "t.$fmt" "back-$fmt.iso"
+    ok "back-$fmt.iso equals ISO"	wit CMP -q t.iso "back-$fmt.iso"
+done
+for c in none purge bzip2 lzma lzma2
+do
+    ok "WIA compression $c"	wit COPY -q t.iso "c-$c.wia" "--wia=$c"
+    ok "WIA $c equals ISO"	wit CMP -q t.iso "c-$c.wia"
+done
+
+#------------------------------------------------------------------------------
+section "extract and recompose"
+
+ok "extract"			wit EXTRACT -q t.iso ext
+ok "extracted file content"	cmp ext/files/hello.txt fst/files/hello.txt
+ok "recompose"			wit COPY -q ext re.iso
+ok "recomposed equals ISO"	wit CMP -q t.iso re.iso
+
+#------------------------------------------------------------------------------
+section "timestamps (#12)"
+
+touch -d '2020-01-02 03:04:05' t.iso
+wit COPY -q t.iso ts.wia --wia=purge && wit COPY -q ts.wia ts.iso
+eq "WIA purge keeps date" "2020-01-02" "$(date -r ts.iso +%F)"
+
+#------------------------------------------------------------------------------
+section "MOVE creates directories (#16)"
+
+wit COPY -q t.iso m.wbfs --wbfs
+ok "MOVE to new directory"	wit MOVE -q m.wbfs 'moved_%I/%I.wbfs'
+ok "moved file exists"		test -f moved_WTST01/WTST01.wbfs
+
+#------------------------------------------------------------------------------
+section "escapes (#30)"
+
+mkdir -p lib/my_game && cp moved_WTST01/WTST01.wbfs lib/my_game/
+eq "%d is the source directory" \
+    "lib/my_game-WTST01.wbfs" \
+    "$(wit MOVE -t lib/my_game/WTST01.wbfs 'lib/%d-%I.wbfs' | sed -n 's/.* -> //p')"
+
+#------------------------------------------------------------------------------
+section "DOLPATCH (#29)"
+
+dolpatch()  # XML -> prints the 4 patched bytes
+{
+    cp fst/sys/main.dol p.dol
+    printf '%s\n' "$1" > p.xml
+    wit DOLPATCH -q p.dol xml=p.xml >/dev/null 2>&1
+    od -An -tx1 -j 0x110 -N4 p.dol | tr -d ' \n'
+}
+eq "value without 0x"	"11223344" "$(dolpatch '<memory offset="0x80004010" value="11223344"/>')"
+eq "value with 0x"	"11223344" "$(dolpatch '<memory offset="0x80004010" value="0x11223344"/>')"
+eq "original with 0x"	"aabbccdd" "$(dolpatch '<memory offset="0x80004010" original="0x10111213" value="0xAABBCCDD"/>')"
+eq "wrong original"	"10111213" "$(dolpatch '<memory offset="0x80004010" original="0x99999999" value="0xAABBCCDD"/>')"
+
+#------------------------------------------------------------------------------
+section "titles (#5)"
+
+printf 'WTST01 = Test Game\nWTST = Test Channel\n' > game-first.txt
+printf 'WTST = Test Channel\nWTST01 = Test Game\n' > channel-first.txt
+eq "ID6 before ID4"	"Test Game" "$(wit LIST -H --titles game-first.txt t.iso | sed 's/^WTST01 *//')"
+eq "ID4 before ID6"	"Test Game" "$(wit LIST -H --titles channel-first.txt t.iso | sed 's/^WTST01 *//')"
+eq "TITLES keeps both"	"2" "$(wit TITLES / game-first.txt | grep -c '^WTST')"
+
+#------------------------------------------------------------------------------
+section "wwt on a WBFS file"
+
+truncate -s 1G drive.wbfs
+ok "FORMAT"		wwt FORMAT -q --force drive.wbfs
+ok "ADD"		wwt ADD -q -p drive.wbfs t.iso
+eq "LIST"		"WTST01" "$(wwt LIST -p drive.wbfs | awk '/^WTST01/ {print $1}')"
+ok "CHECK"		wwt CHECK -q -p drive.wbfs
+ok "EXTRACT"		wwt EXTRACT -q -p drive.wbfs WTST01=from-wbfs.iso
+ok "extracted equals ISO" wit CMP -q t.iso from-wbfs.iso
+ok "REMOVE"		wwt REMOVE -q -p drive.wbfs WTST01
+eq "empty after REMOVE"	"" "$(wwt LIST -p drive.wbfs | awk '/^WTST01/ {print $1}')"
+
+#------------------------------------------------------------------------------
+# optional: real disc images
+
+if [[ -n ${WIT_TEST_IMAGES:-} ]]
+then
+    shopt -s nullglob nocaseglob globstar
+    images=("$WIT_TEST_IMAGES"/**/*.{wbfs,iso,wdf,wia,ciso})
+    for img in "${images[@]}"
+    do
+	id="$(wit ID6 "$img")"
+	section "real image $id ($(basename "$img"))"
+	ok "$id verify"			wit VERIFY -q "$img"
+	for fmt in iso wdf wia ciso wbfs
+	do
+	    ok "$id -> ${fmt^^}"		wit COPY -q "$img" "real.$fmt" "--$fmt"
+	    ok "$id ${fmt^^} equals source"	wit CMP -q "$img" "real.$fmt"
+	    rm -f "real.$fmt"
+	done
+    done
+    ((${#images[@]})) || echo "  (no images found in $WIT_TEST_IMAGES)"
+fi
+
+#------------------------------------------------------------------------------
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+((fail)) && printf '  failed: %s\n' "${failed[@]}"
+exit $((fail > 0))
