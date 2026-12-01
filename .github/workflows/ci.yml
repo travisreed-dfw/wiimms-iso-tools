@@ -83,7 +83,8 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
       - name: build static distribution
         run: |
-          make -C project -j"$(nproc)" distrib
+          make -C project -j"$(nproc)"
+          make -C project distrib     # not parallel-safe, so no -j
           mv project/wit-*-linux.tar.gz "wit-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
