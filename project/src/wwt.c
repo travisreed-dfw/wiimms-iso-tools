@@ -91,65 +91,6 @@ static void help_exit( bool xmode )
     exit(ERR_OK);
 }
 
-///////////////////////////////////////////////////////////////////////////////
-
-static void print_version_section ( bool print_sect_header )
-{
-    cmd_version_section(print_sect_header,WWT_SHORT,WWT_LONG);
-}
-
-///////////////////////////////////////////////////////////////////////////////
-
-static void version_exit()
-{
-    if ( brief_count > 1 )
-	fputs( VERSION "\n", stdout );
-    else if (brief_count)
-	fputs( VERSION " r" REVISION " " SYSTEM2 "\n", stdout );
-    else if (print_sections)
-	print_version_section(true);
-    else if (long_count)
-	print_version_section(false);
-    else
-	fputs( TITLE "\n", stdout );
-
-    exit(ERR_OK);
-}
-
-///////////////////////////////////////////////////////////////////////////////
-
-void print_title ( FILE * f )
-{
-    static bool done = false;
-    if (!done)
-    {
-	done = true;
-	if (print_sections)
-	    print_version_section(true);
-	else if ( verbose >= 1 && f == stdout )
-	    fprintf(f,"\n%s\n\n",TITLE);
-	else
-	    fprintf(f,"*****  %s  *****\n",TITLE);
-    }
-}
-
-///////////////////////////////////////////////////////////////////////////////
-
-static const KeywordTab_t * current_command = 0;
-
-static void hint_exit ( enumError stat )
-{
-    if ( current_command )
-	fprintf(stderr,
-	    "-> Type '%s help %s' (pipe it to a pager like 'less') for more help.\n\n",
-	    ProgInfo.progname, CommandInfo[current_command->id].name1 );
-    else
-	fprintf(stderr,
-	    "-> Type '%s -h' or '%s help' (pipe it to a pager like 'less') for more help.\n\n",
-	    ProgInfo.progname, ProgInfo.progname );
-    exit(stat);
-}
-
 //
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////                     commands                    ///////////////
