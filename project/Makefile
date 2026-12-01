@@ -640,9 +640,9 @@ else
 	@rm -f $(DISTRIB_PATH)/doc/$(IGNORE_DOC_FILES)
 	@cp -p $(SCRIPTS)/*.{sh,txt} $(DISTRIB_PATH)/scripts
 
-	@chmod -R 664 $(DISTRIB_PATH)
+	@find $(DISTRIB_PATH) -type d -exec chmod 775 {} +
+	@find $(DISTRIB_PATH) -type f -exec chmod 664 {} +
 	@chmod a+x $(DISTRIB_PATH)/*.sh $(DISTRIB_PATH)/scripts/*.sh $(DISTRIB_PATH)/bin*/*
-	@chmod -R a+X $(DISTRIB_PATH)
 
 	@tar -czf $(DISTRIB_PATH).tar.gz $(DISTRIB_PATH)
 	@chmod 664 $(DISTRIB_PATH).tar.gz
