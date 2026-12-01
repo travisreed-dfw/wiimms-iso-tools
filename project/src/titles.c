@@ -106,6 +106,11 @@ int AddTitleFile ( ccp arg, int unused )
 
 ///////////////////////////////////////////////////////////////////////////////
 
+// Each loaded title file gets its own number. A short ID (e.g. ID4 of a
+// channel) replaces longer IDs from earlier files, but not the more specific
+// IDs of the same file, so the order of lines inside a file doesn't matter.
+static u32 tdb_source = 0;
+
 static int LoadTitleFile ( ccp fname, bool warn )
 {
     ASSERT( fname && *fname );
@@ -155,6 +160,7 @@ static int LoadTitleFile ( ccp fname, bool warn )
 
     if ( verbose > 3 )
 	printf("SCAN TITLE FILE %s\n", *buf ? buf : fname );
+    tdb_source++;
 
     while (fgets(buf,sizeof(buf),f))
     {
@@ -1024,13 +1030,16 @@ int FindID ( ID_DB_t *db, ccp id, TDBfind_t *p_stat, int * p_num )
 
 ///////////////////////////////////////////////////////////////////////////////
 
+static int RemoveIDHelper ( ID_DB_t *db, ccp id, bool remove_extended,
+			    const u32 *keep_source );
+
 int InsertID ( ID_DB_t * db, ccp id, ccp title )
 {
     ASSERT(db);
     xTRACE("-----\n");
 
-    // remove all previous definitions first
-    int idx = RemoveID(db,id,true);
+    // remove previous definitions first (see tdb_source)
+    int idx = RemoveIDHelper(db,id,true,&tdb_source);
 
     if ( db->used == db->size )
     {
@@ -1051,6 +1060,7 @@ int InsertID ( ID_DB_t * db, ccp id, ccp title )
     ID_t * t = *elem = (ID_t*)MALLOC(sizeof(ID_t)+tlen);
 
     StringCopyS(t->id,sizeof(t->id),id);
+    t->source = tdb_source;
     StringCopyS(t->title,tlen+1,title);
 
     xTRACE("#T# InsertID(%p,%s,) [%d], id=%s title=%s\n",
@@ -1061,7 +1071,13 @@ int InsertID ( ID_DB_t * db, ccp id, ccp title )
 
 ///////////////////////////////////////////////////////////////////////////////
 
-int RemoveID ( ID_DB_t * db, ccp id, bool remove_extended )
+static int RemoveIDHelper
+(
+    ID_DB_t	*db,		// valid database
+    ccp		id,		// ID to remove
+    bool	remove_extended,// true: remove longer IDs starting with 'id' too
+    const u32	*keep_source	// not NULL: keep longer IDs with this source
+)
 {
     ASSERT(db);
 
@@ -1072,43 +1088,35 @@ int RemoveID ( ID_DB_t * db, ccp id, bool remove_extended )
     switch(stat)
     {
 	case IDB_NOT_FOUND:
-	    noPRINT_IF(!memcmp(id,"RMCE9",5),
-			"#T# RemoveID(%p,%s,%d) NOT-FOUND idx=%d, count=%d\n",
-			db, id, remove_extended, idx, count );
 	    break;
 
 	case IDB_ABBREV_FOUND:
-	    noPRINT_IF(!memcmp(id,"RMCE9",5),
-			"#T# RemoveID(%p,%s,%d) ABBREV-FOUND idx=%d, count=%d\n",
-			db, id, remove_extended, idx, count );
 	    idx++;
 	    break;
 
 	case IDB_ID_FOUND:
 	case IDB_EXTENSION_FOUND:
-	    noPRINT("#T# RemoveID(%p,%s,%d) FOUND idx=%d, count=%d\n",
-			db, id, remove_extended, idx, count );
-	    ASSERT(count>0);
-	    ASSERT(db->used>=count);
-
-	    ID_t ** elem = db->list + idx;
-	    if (!remove_extended)
 	    {
-		if (strcmp(elem[0]->id,id))
-		    break;
-		count = 1;
-	    }
+		ASSERT(count>0);
+		ASSERT(db->used>=count);
 
-	    int c;
-	    for ( c = 0; c < count; c++ )
-	    {
-		noPRINT(" - remove %s = %s\n",elem[c]->id,elem[c]->title);
-		FREE(elem[c]);
-	    }
+		ID_t **src = db->list + idx, **end = src + count, **dest = src;
+		for ( ; src < end; src++ )
+		{
+		    const bool exact = !strcmp((*src)->id,id);
+		    if ( exact || remove_extended
+				&& !( keep_source && (*src)->source == *keep_source ))
+		    {
+			noPRINT(" - remove %s = %s\n",(*src)->id,(*src)->title);
+			FREE(*src);
+		    }
+		    else
+			*dest++ = *src;
+		}
 
-	    db->used -= count;
-	    elem = db->list + idx;
-	    memmove( elem, elem+count, (db->used-idx)*sizeof(*elem) );
+		memmove( dest, end, ( db->list + db->used - end ) * sizeof(*dest) );
+		db->used -= end - dest;
+	    }
 	    break;
 
 	default:
@@ -1116,6 +1124,13 @@ int RemoveID ( ID_DB_t * db, ccp id, bool remove_extended )
     }
 
     return idx;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+int RemoveID ( ID_DB_t * db, ccp id, bool remove_extended )
+{
+    return RemoveIDHelper(db,id,remove_extended,0);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

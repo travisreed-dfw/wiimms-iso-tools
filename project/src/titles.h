@@ -81,6 +81,7 @@ extern struct StringList_t ** append_title_fname;
 typedef struct ID_t
 {
 	char id[7];		// the ID padded with at least 1 NULL
+	u32  source;		// title file that defined it (see InsertID())
 	char title[2];		// the title
 
 } ID_t;
