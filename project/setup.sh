@@ -19,6 +19,8 @@ revision_num="${revision//[!0-9]/}"
 revision_next=$revision_num
 [[ $revision = $revision_num ]] || let revision_next++
 
+CC="${CC:-gcc}"
+
 tim=($(date '+%s %Y-%m-%d %T'))
 defines=
 
@@ -50,7 +52,7 @@ else
     xflags=
 fi
 
-echo '#include <fcntl.h>' | gcc -E -D_GNU_SOURCE - | grep -qw 'fallocate' \
+echo '#include <fcntl.h>' | $CC -E -D_GNU_SOURCE - | grep -qw 'fallocate' \
 	&& defines="$defines -DHAVE_FALLOCATE=1"
 
 [[ -r /usr/include/fcntl.h ]] \
@@ -65,16 +67,18 @@ echo '#include <fcntl.h>' | gcc -E -D_GNU_SOURCE - | grep -qw 'fallocate' \
 
 #--------------------------------------------------
 
-GCC_VERSION="$( gcc --version | head -n1 | sed 's/([^)]*)//'|awk '{print $2}' )"
+# compiler major.minor (gcc or clang), used for version-dependent flags
+GCC_VERSION="$( $CC -dumpfullversion 2>/dev/null || $CC -dumpversion )"
+GCC_VERSION="${GCC_VERSION%.*}"
 [[ $GCC_VERSION > 7 ]] && xflags+=" -fdiagnostics-color=always"
 
-gcc $xflags -E -DPRINT_SYSTEM_SETTINGS system.c \
+$CC $xflags -E -DPRINT_SYSTEM_SETTINGS system.c \
 	| awk -F= '/^result_/ {gsub(/"/,"",$2); printf("%s := %s\n",substr($1,8),$2)}' \
 	> Makefile.setup
 
 #--------------------------------------------------
 
-INSTALL_PATH=/usr/local
+INSTALL_PATH="${PREFIX:-/usr/local}"
 
 if [[ -d $INSTALL_PATH/bin ]]
 then

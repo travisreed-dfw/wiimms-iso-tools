@@ -78,6 +78,13 @@ URI_TITLES		= http://gametdb.com/titles.txt
 DOWNLOAD_DIR		= /n/www/wit.wiimm.de/download
 EXPORT_DIR		= /cygdrive/n/wit/wiimms-iso-tools/bin
 
+# Compiler: gcc by default; 'make CC=clang' (or CC in the environment) works too.
+PRE		?=
+ifeq ($(origin CC),default)
+  CC		:= $(PRE)gcc
+endif
+export CC PREFIX
+
 DUMMY			:= $(shell $(SHELL) ./setup.sh)
 include Makefile.setup
 
@@ -111,8 +118,6 @@ VERSION		:= $(VERSION_NUM)$(BETA_SUFFIX)
 #-------------------------------------------------------------------------------
 # compiler settings
 
-PRE		?= 
-CC		= $(PRE)gcc
 CPP		= $(PRE)g++
 STRIP		= $(PRE)strip
 
@@ -785,7 +790,7 @@ old:
 
 .PHONY : predef
 predef:
-	@gcc -E -dM none.c | sort
+	@$(CC) -E -dM none.c | sort
 
 #
 #--------------------------
