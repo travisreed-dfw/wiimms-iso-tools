@@ -111,6 +111,37 @@ do
 done
 
 #------------------------------------------------------------------------------
+section "WIA keeps zeros at sector edges"
+
+# Sparse writing skips zeros at both ends of a buffer, and WIA prefills its
+# partition buffer with a non-zero empty sector. Encrypted sectors that begin
+# or end with zeros came back with other bytes there. A freshly composed disc
+# hits that only by chance (the title key is random), so force it.
+cp --sparse=always t.iso edge.iso
+eq "sectors patched" "ok" "$(python3 - edge.iso <<'PYTHON'
+import sys
+SECTOR = 0x8000
+DATA = 0xF800000 + 0x20000	# data of the first partition
+n = 0
+with open(sys.argv[1], "r+b") as f:
+    for off in range(DATA, DATA + 0x400000, SECTOR):
+        f.seek(off)
+        if any(f.read(SECTOR)):
+            for pos in (off, off + SECTOR - 4):
+                f.seek(pos)
+                f.write(bytes(4))
+            n += 1
+print("ok" if n else "no used sector found")
+PYTHON
+)"
+for c in none purge lzma
+do
+    ok "edge ISO -> WIA $c"		wit COPY -q edge.iso "edge-$c.wia" "--wia=$c"
+    ok "edge WIA $c equals ISO"	wit CMP -q edge.iso "edge-$c.wia"
+done
+rm -f edge.iso
+
+#------------------------------------------------------------------------------
 section "extract and recompose"
 
 ok "extract"			wit EXTRACT -q t.iso ext

@@ -367,6 +367,9 @@ typedef struct wia_controller_t
     aes_key_t		akey;		// akey of 'gdata_part'
     wd_part_sector_t	empty_sector;	// empty encrypted sector, calced with 'akey'
 
+    // for each sector of a partition group: true if data was written to it
+    u8			gdata_written[WIA_MAX_CHUNK_FACTOR*WII_GROUP_SECTORS];
+
 } wia_controller_t;
 
 //

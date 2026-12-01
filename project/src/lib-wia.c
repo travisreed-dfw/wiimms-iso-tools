@@ -1828,6 +1828,7 @@ static enumError write_cached_gdata
 	u8 * dest = wia->gdata;
 	for ( i = 0; i < wia->chunk_sectors; i++, dest += WII_SECTOR_SIZE )
 	    memcpy( dest, &wia->empty_sector, WII_SECTOR_SIZE );
+	memset(wia->gdata_written,0,sizeof(wia->gdata_written));
     }
 
     return err;
@@ -1989,7 +1990,28 @@ enumError WriteWIA
 				overlap1, end_off,
 				overlap1 - base_off, end_off - overlap1,
 				base_off, wia->gdata_used );
-		    memcpy( wia->gdata + ( overlap1 - base_off ),
+
+		    // 'gdata' is prefilled with empty sectors, which aren't zero,
+		    // and sparse writing skips zeros. So a sector that is only
+		    // written in parts must be cleared first.
+
+		    const u32 goff1 = overlap1 - base_off;
+		    const u32 goff2 = end_off  - base_off;
+		    u32 sect;
+		    for ( sect = goff1 / WII_SECTOR_SIZE;
+			  sect < wia->chunk_sectors
+				&& sect * WII_SECTOR_SIZE < goff2; sect++ )
+		    {
+			if (!wia->gdata_written[sect])
+			{
+			    wia->gdata_written[sect] = 1;
+			    const u32 soff = sect * WII_SECTOR_SIZE;
+			    if ( goff1 > soff || goff2 < soff + WII_SECTOR_SIZE )
+				memset(wia->gdata+soff,0,WII_SECTOR_SIZE);
+			}
+		    }
+
+		    memcpy( wia->gdata + goff1,
 			    (ccp)buf + (overlap1-off),
 			    end_off - overlap1 );
 		    overlap1 = end_off;

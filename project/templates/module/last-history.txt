@@ -10,6 +10,12 @@ wit v@@VERSION@@@@REV-TEXT@@ - @@@@-@@-@@
  - Bug fix: wit DOLPATCH accepts 0x-prefixed hex in Riivolution XML (#29).
  - Bug fix: wit GETTITLES works for normal users (#31).
  - Bug fix: LTO builds failed because of a stale copy of dclib-utf8 (#27).
+ - Bug fix: WIA images could contain wrong bytes in a partition sector that
+   began or ended with zeros (in its stored form, so mostly encrypted
+   sectors). Reading them back gave data that differed from the source.
+   Builds with clang on arm64 broke about 4% of the small test discs; other
+   builds needed 4 zero bytes at the edge of a write buffer. Check images
+   made by older versions with »wit VERIFY« or »wit CMP«.
  - New escape %d: last directory name of the source path (#30).
  - Builds with clang (make CC=clang) and honors PREFIX (#19).
  - New test suite (make check) and Linux CI. Linux only.
