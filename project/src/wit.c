@@ -879,39 +879,16 @@ static char * ScanHexStringWit
     DASSERT(buf);
     DASSERT(src);
 
- #if 1 // [[dclib+]]
+    // accept an optional "0x" prefix, as allowed by the Riivolution format
+    while ( *src > 0 && *src <= ' ' )
+	src++;
+    if ( src[0] == '0' && ( src[1] == 'x' || src[1] == 'X' ) )
+	src += 2;
 
     const uint len = ScanHexString(buf,bufsize,&src,NULL,true);
     if (n_read)
 	*n_read = len;
     return (char*)src;
-
- #else // [[obsolete]] 2017-01
-
-    uint count;
-    for ( count = 0; count < bufsize; )
-    {
-	//--- skip spaces & controls
-	while ( *src && *src <= ' ' || *src == '.' )
-	    src++;
-	uint num = HexTab[*(uchar*)src];
-	if ( num >= 16 )
-	    break;
-	uint num2 = HexTab[*(uchar*)++src];
-	if ( num2 <= 16 )
-	{
-	    src++;
-	    num = num << 4 | num2;
-	}
-	*buf++ = num;
-	count++;
-    }
-
-    if (n_read)
-	*n_read = count;
-    return (char*)src;
-
- #endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////
