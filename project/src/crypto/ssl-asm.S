@@ -37,3 +37,8 @@
 #define WIIMM_INCLUDE_SSL_ASM
 #include "ssl-asm.h"
 
+
+// mark the stack as non-executable (otherwise ld assumes an executable stack)
+#if defined(__linux__) && defined(__ELF__)
+	.section .note.GNU-stack,"",%progbits
+#endif
