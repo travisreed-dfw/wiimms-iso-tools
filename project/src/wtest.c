@@ -511,6 +511,17 @@ static void test_filename ( int argc, char ** argv )
 ///////////////			test_match_pattern()		///////////////
 ///////////////////////////////////////////////////////////////////////////////
 
+static void test_partline ( int argc, char ** argv )
+{
+    // print the device name parsed from each /proc/partitions line, or "-"
+    char name[100];
+    int i;
+    for ( i = 1; i < argc; i++ )
+	printf("%s\n", ParseProcPartitionsLine(name,sizeof(name),argv[i]) ? name : "-" );
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
 static void test_match_pattern ( int argc, char ** argv )
 {
     int i, j, i_end = argc, j_start = 1;
@@ -1214,6 +1225,7 @@ enum
     CMD_TEST,			// test();
 
     CMD_FILENAME,		// test_filename(argc,argv);
+    CMD_PARTLINE,		// test_partline(argc,argv);
     CMD_MATCH_PATTERN,		// test_match_pattern(argc,argv);
     CMD_OPEN_DISC,		// test_open_disc(argc,argv);
     CMD_HEXDUMP,		// test_hexdump(argc,argv);
@@ -1236,6 +1248,7 @@ static const KeywordTab_t CommandTab[] =
 	{ CMD_TEST,		"TEST",		"T",		0 },
 
 	{ CMD_FILENAME,		"FILENAME",	"FN",		0 },
+	{ CMD_PARTLINE,		"PARTLINE",	0,		0 },
 	{ CMD_MATCH_PATTERN,	"MATCH",	0,		0 },
 	{ CMD_OPEN_DISC,	"OPENDISC",	"ODISC",	0 },
 	{ CMD_HEXDUMP,		"HEXDUMP",	0,		0 },
@@ -1334,6 +1347,7 @@ int main ( int argc, char ** argv )
 	case CMD_TEST:			return test(argc,argv); break;
 
 	case CMD_FILENAME:		test_filename(argc,argv); break;
+	case CMD_PARTLINE:		test_partline(argc,argv); break;
 	case CMD_MATCH_PATTERN:		test_match_pattern(argc,argv); break;
 	case CMD_OPEN_DISC:		test_open_disc(argc,argv); break;
 	case CMD_HEXDUMP:		test_hexdump(argc,argv); break;

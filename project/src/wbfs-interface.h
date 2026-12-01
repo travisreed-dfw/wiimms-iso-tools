@@ -129,6 +129,7 @@ extern int opt_all;
 PartitionInfo_t * CreatePartitionInfo ( ccp path, enumPartSource source );
 int  AddPartition ( ccp arg, int unused );
 int  ScanPartitions ( bool all );
+bool ParseProcPartitionsLine ( char *name, uint name_size, ccp line );
 void AddEnvPartitions();
 enumError AnalyzePartitions ( FILE * outfile, bool non_found_is_ok, bool scan_wbfs );
 void ScanPartitionGames();

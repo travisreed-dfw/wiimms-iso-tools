@@ -194,6 +194,21 @@ int ScanDevForPartitions ( ccp dev_prefix )
 #endif // ENABLE_PARTITIONS_WORKAROUND
 ///////////////////////////////////////////////////////////////////////////////
 
+bool ParseProcPartitionsLine ( char *name, uint name_size, ccp line )
+{
+    // A /proc/partitions line is "major minor #blocks name". Device names
+    // may contain '-' (e.g. "dm-0" for LVM/LUKS), so read the 4th field
+    // instead of scanning backwards over alphanumeric characters.
+
+    DASSERT(name);
+    DASSERT(name_size > 1);
+    char fmt[32];
+    snprintf(fmt,sizeof(fmt),"%%*u %%*u %%*u %%%us",name_size-1);
+    return line && sscanf(line,fmt,name) == 1;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
 int ScanPartitions ( bool all )
 {
     opt_auto++;
@@ -223,38 +238,24 @@ int ScanPartitions ( bool all )
 
 	while (fgets(buf,bufsize,f))
 	{
-	    char * ptr = buf;
-	    while (*ptr)
-		ptr++;
-	    if ( ptr > buf )
-	    {
-		ptr--;
-		while ( ptr > buf && (u8)*ptr <= ' ' )
-		    ptr--;
-		ptr[1] = 0;
-		while ( ptr > buf && isalnum((int)*ptr) )
-		    ptr--;
-		if (*++ptr)
-		{
-		    strcpy(buf2+sizeof(prefix)-1,ptr);
+	    if (!ParseProcPartitionsLine(buf2+sizeof(prefix)-1,bufsize+1,buf))
+		continue;
 
-		 #if ENABLE_PARTITIONS_WORKAROUND
+	 #if ENABLE_PARTITIONS_WORKAROUND
 
-		    if ( prev_disc_len && memcmp(prev_disc,buf2,prev_disc_len) )
-			iterate_dev(prev_disc);
+	    if ( prev_disc_len && memcmp(prev_disc,buf2,prev_disc_len) )
+		iterate_dev(prev_disc);
 
-		    prev_disc_len = strlen(buf2);
-		    const int ch = buf2[prev_disc_len-1];
-		    if ( ch >= '0' && ch <= '9' )
-			prev_disc_len = 0;
-		    else
-			memcpy(prev_disc,buf2,sizeof(prev_disc));
-		    TRACE("STORE: %d %s\n",prev_disc_len,prev_disc);
-		 #endif
+	    prev_disc_len = strlen(buf2);
+	    const int ch = buf2[prev_disc_len-1];
+	    if ( ch >= '0' && ch <= '9' )
+		prev_disc_len = 0;
+	    else
+		memcpy(prev_disc,buf2,sizeof(prev_disc));
+	    TRACE("STORE: %d %s\n",prev_disc_len,prev_disc);
+	 #endif
 
-		    CreatePartitionInfo(buf2,PS_AUTO);
-		}
-	    }
+	    CreatePartitionInfo(buf2,PS_AUTO);
 	}
 	fclose(f);
 
