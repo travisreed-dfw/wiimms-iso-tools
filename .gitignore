@@ -14,3 +14,26 @@ project/logo.inc
 project/templates.sed
 project/ui-head.inc
 project/version.h
+project/install.sh
+project/uninstall.sh
+project/load-titles.sh
+project/INSTALL.txt
+project/config-paths.inc
+project/tab-*.inc
+project/ui-*.[ch]
+project/gen-ui
+project/wit
+project/wwt
+project/wdf
+project/wfuse
+project/wtest
+
+# Disc images are never committed (local test files only)
+TestWBFS files/
+*.wbfs
+*.iso
+*.ciso
+*.wdf
+*.wia
+*.gcz
+.DS_Store
