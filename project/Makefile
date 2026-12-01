@@ -250,7 +250,7 @@ WIT_O		:= lib-std.o lib-file.o lib-sf.o \
 		   lib-bzip2.o lib-lzma.o lib-dol.o \
 		   lib-wdf.o lib-wia.o lib-ciso.o lib-gcz.o \
 		   iso-interface.o wbfs-interface.o patch.o \
-		   titles.o match-pattern.o dclib-utf8.o \
+		   titles.o match-pattern.o \
 		   sha1dgst.o sha1_one.o \
 		   $(DCLIB_O)
 
