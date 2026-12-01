@@ -222,7 +222,7 @@ UI_TABS		= $(patsubst %,tab-%.inc,$(MAIN_TOOLS) $(EXTRA_TOOLS))
 
 SETUP_DIR	=  ./setup
 SETUP_INFO	=  INSTALL.txt
-SETUP_FILES	=  version.h install.sh cygwin-copy.sh wit.def \
+SETUP_FILES	=  version.h install.sh uninstall.sh cygwin-copy.sh wit.def \
 		   $(SETUP_INFO) $(CYGWIN_SCRIPTS)
 DIR_LIST	+= $(SETUP_DIR)
 RM_FILES2	+= $(SETUP_FILES)
@@ -707,6 +707,13 @@ else
 	@chmod a+x install.sh
 	@./install.sh --make
 endif
+
+.PHONY : uninstall
+uninstall: uninstall.sh
+	@chmod a+x uninstall.sh
+	@./uninstall.sh
+
+#--------------------------
 
 .PHONY : install+
 install+: clean+ all

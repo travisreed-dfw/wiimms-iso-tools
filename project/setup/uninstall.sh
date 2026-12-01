@@ -27,148 +27,79 @@
 
 
 #------------------------------------------------------------------------------
+# options: --yes (don't ask), --no-sudo (already root or installing to a
+# user-writable path)
 
-set -u
-
-BASE_PATH="/usr/local"
-BIN_PATH="$BASE_PATH/bin"
-SHARE_PATH="$BASE_PATH/share/wit"
-
-BIN_FILES=(
-    wit
-    wwt
-    wdf
-    wfuse
-    wdf-cat
-    wdf-dump
-)
-
-#------------------------------------------------------------------------------
-# Root / sudo
-#------------------------------------------------------------------------------
-
-if [[ "$(id -u)" != "0" ]]
-then
-    echo "*** need root privileges to uninstall => trying sudo"
-    exec sudo "$0" "$@"
-fi
-
-#------------------------------------------------------------------------------
-# Find installed files
-#------------------------------------------------------------------------------
-
-found=0
-
-echo
-echo "Wiimms ISO Tools uninstaller"
-echo "============================="
-echo
-echo "The following files will be removed:"
-echo
-
-for f in "${BIN_FILES[@]}"
+assume_yes=0
+try_sudo=1
+for arg in "$@"
 do
-    path="$BIN_PATH/$f"
-
-    if [[ -e "$path" || -L "$path" ]]
-    then
-        echo "  $path"
-        found=1
-    fi
+    case "$arg" in
+	-y|--yes)	assume_yes=1 ;;
+	--no-sudo)	try_sudo=0 ;;
+	*)		echo "usage: $0 [--yes] [--no-sudo]" >&2; exit 1 ;;
+    esac
 done
 
-if [[ -d "$SHARE_PATH" ]]
-then
-    echo "  $SHARE_PATH/"
-    found=1
-fi
+#------------------------------------------------------------------------------
+# settings (filled in by the Makefile, same values as install.sh)
 
-if (( !found ))
+BASE_PATH="@@INSTALL-PATH@@"
+BIN_PATH="$BASE_PATH/bin"
+SHARE_PATH="@@SHARE-PATH@@"
+
+BIN_FILES="@@BIN-FILES@@ @@WDF-LINKS@@"
+
+#------------------------------------------------------------------------------
+# find installed files
+
+targets=()
+for f in $BIN_FILES
+do
+    [[ -e "$BIN_PATH/$f" || -L "$BIN_PATH/$f" ]] && targets+=("$BIN_PATH/$f")
+done
+[[ -d "$SHARE_PATH" ]] && targets+=("$SHARE_PATH")
+
+if (( ${#targets[@]} == 0 ))
 then
-    echo "No WIT installation was found in the expected locations."
+    echo "*** no WIT installation found in $BIN_PATH or $SHARE_PATH"
     exit 0
 fi
 
-echo
+echo "*** the following will be removed:"
+printf '    %s\n' "${targets[@]}"
+
+if (( !assume_yes ))
+then
+    read -r -p "Remove these files? [y/N] " answer
+    [[ $answer =~ ^[yY]([eE][sS])?$ ]] || { echo "*** uninstall cancelled"; exit 0; }
+fi
 
 #------------------------------------------------------------------------------
-# Confirmation
+# sudo? (only if a target isn't writable by the current user)
+
+if (( try_sudo )) && [[ $(id -u) != 0 ]]
+then
+    for t in "${targets[@]}"
+    do
+	if [[ ! -w "$(dirname "$t")" ]]
+	then
+	    echo "*** need root privileges to uninstall => try sudo ***"
+	    exec sudo "$0" --yes --no-sudo
+	fi
+    done
+fi
+
 #------------------------------------------------------------------------------
+# remove and verify
 
-read -r -p "Remove these files? [y/N] " answer
+rm -rf -- "${targets[@]}"
 
-case "$answer" in
-    y|Y|yes|YES)
-        ;;
-    *)
-        echo "Uninstall cancelled."
-        exit 0
-        ;;
-esac
-
-#------------------------------------------------------------------------------
-# Remove binaries
-#------------------------------------------------------------------------------
-
-echo
-echo "*** Removing WIT binaries..."
-
-for f in "${BIN_FILES[@]}"
+status=0
+for t in "${targets[@]}"
 do
-    path="$BIN_PATH/$f"
-
-    if [[ -e "$path" || -L "$path" ]]
-    then
-        echo "    rm -f $path"
-        rm -f -- "$path"
-    fi
+    [[ -e "$t" || -L "$t" ]] && { echo "!!! still exists: $t" >&2; status=1; }
 done
 
-#------------------------------------------------------------------------------
-# Remove shared data
-#------------------------------------------------------------------------------
-
-if [[ -d "$SHARE_PATH" ]]
-then
-    echo "*** Removing WIT data directory..."
-    echo "    rm -rf $SHARE_PATH"
-    rm -rf -- "$SHARE_PATH"
-fi
-
-#------------------------------------------------------------------------------
-# Verify
-#------------------------------------------------------------------------------
-
-echo
-echo "*** Verifying uninstall..."
-
-remaining=0
-
-for f in "${BIN_FILES[@]}"
-do
-    path="$BIN_PATH/$f"
-
-    if [[ -e "$path" || -L "$path" ]]
-    then
-        echo "WARNING: still exists: $path"
-        remaining=1
-    fi
-done
-
-if [[ -e "$SHARE_PATH" ]]
-then
-    echo "WARNING: still exists: $SHARE_PATH"
-    remaining=1
-fi
-
-echo
-
-if ((remaining))
-then
-    echo "*** Uninstall completed with warnings."
-    exit 1
-else
-    echo "*** Wiimms ISO Tools has been completely removed from the system."
-fi
-
-exit 0
+((status)) || echo "*** Wiimms ISO Tools removed"
+exit $status
