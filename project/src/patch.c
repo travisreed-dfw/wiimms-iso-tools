@@ -2017,7 +2017,7 @@ enumError CreateWritePatchF
 		"Writing patch header failed: %s",pat->fname);
 
     return WritePatchComment(pat,"%s",
-		"Creator: " TOOLSET_SHORT " v" VERSION " r" REVISION " " SYSTEM2 );
+		"Creator: " TOOLSET_SHORT " v" VERSION REVISION_TEXT " " SYSTEM2 );
 }
 
 ///////////////////////////////////////////////////////////////////////////////

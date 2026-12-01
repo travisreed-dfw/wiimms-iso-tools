@@ -37,3 +37,4 @@ TestWBFS files/
 *.wia
 *.gcz
 .DS_Store
+project/revision.sh

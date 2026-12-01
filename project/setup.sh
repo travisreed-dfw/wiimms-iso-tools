@@ -15,9 +15,29 @@ then
     echo "revision=$revision" > revision.sh
 fi
 
-revision_num="${revision//[!0-9]/}"
-revision_next=$revision_num
-[[ $revision = $revision_num ]] || let revision_next++
+# Revision: Wiimm's SVN number (official builds), else the git commit of
+# this fork, else none. Never show upstream's last SVN number for a fork build.
+rev_source=none
+if [[ -d .svn && $revision != 0 ]]
+then
+    rev_source=svn
+elif git_rev="$(git rev-parse --short=8 HEAD 2>/dev/null)"
+then
+    rev_source=git
+    revision=$git_rev
+fi
+
+if [[ $rev_source = svn ]]
+then
+    revision_num="${revision//[!0-9]/}"
+    revision_next=$revision_num
+    [[ $revision = $revision_num ]] || let revision_next++
+    revision_text="r$revision"
+else
+    revision_num=0
+    revision_next=0
+    [[ $rev_source = git ]] && revision_text="git $revision" || revision_text=
+fi
 
 CC="${CC:-gcc}"
 
@@ -116,6 +136,8 @@ fi
 cat <<- __EOT__ >> Makefile.setup
 
 	REVISION	:= $revision
+	REVISION_SOURCE	:= $rev_source
+	REVISION_TEXT	:= $revision_text
 	REVISION_NUM	:= $revision_num
 	REVISION_NEXT	:= $revision_next
 	BINTIME		:= ${tim[0]}

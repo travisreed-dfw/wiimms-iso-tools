@@ -53,7 +53,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #define NAME "wdf"
-#define TITLE " v" VERSION " r" REVISION " " SYSTEM2 " - " AUTHOR " - " DATE
+#define TITLE " v" VERSION REVISION_TEXT " " SYSTEM2 " - " AUTHOR " - " DATE
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -126,7 +126,7 @@ static void version_exit()
     if ( brief_count > 1 )
 	fputs( VERSION "\n", stdout );
     else if (brief_count)
-	fputs( VERSION " r" REVISION " " SYSTEM2 "\n", stdout );
+	fputs( VERSION REVISION_TEXT " " SYSTEM2 "\n", stdout );
     else 
 	printf("%s%s\n%.*s",
 		ProgInfo.progname, TITLE,

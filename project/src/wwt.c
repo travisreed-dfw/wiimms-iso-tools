@@ -64,7 +64,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-#define TITLE WWT_SHORT ": " WWT_LONG " v" VERSION " r" REVISION \
+#define TITLE WWT_SHORT ": " WWT_LONG " v" VERSION REVISION_TEXT \
 		" " SYSTEM2 " - " AUTHOR " - " DATE
 
 time_t opt_set_time	= 0;

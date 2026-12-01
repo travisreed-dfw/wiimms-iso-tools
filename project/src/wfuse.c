@@ -58,7 +58,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-#define TITLE WFUSE_SHORT ": " WFUSE_LONG " v" VERSION " r" REVISION \
+#define TITLE WFUSE_SHORT ": " WFUSE_LONG " v" VERSION REVISION_TEXT \
 	" " SYSTEM2 " - " AUTHOR " - " DATE
 
 #ifndef ENOATTR
@@ -160,7 +160,7 @@ static void version_exit()
     if ( brief_count > 1 )
 	fputs( VERSION "\n", stdout );
     else if (brief_count)
-	fputs( VERSION " r" REVISION " " SYSTEM2 "\n", stdout );
+	fputs( VERSION REVISION_TEXT " " SYSTEM2 "\n", stdout );
     else
     {
 	fputs( TITLE "\n", stdout );

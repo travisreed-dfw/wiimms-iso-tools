@@ -21,6 +21,7 @@
 #define BETA_VERSION	@@BETA-VERSION@@
 
 #define REVISION	"@@REV@@"
+#define REVISION_TEXT	"@@REV-TEXT@@"	// " r1234", " git 1a2b3c4d" or ""
 #define REVISION_NUM	@@REV-NUM@@
 #define REVISION_NEXT	@@REV-NEXT@@
 

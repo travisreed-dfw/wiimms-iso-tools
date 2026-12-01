@@ -1,4 +1,4 @@
-wit v@@VERSION@@ r@@REV-NEXT@@ - @@@@-@@-@@
+wit v@@VERSION@@@@REV-TEXT@@ - @@@@-@@-@@
 
  - Merged upstream pull requests #8, #14, #23, #36, #37, #38 and the
    .gitignore part of #13. New: uninstall.sh and 'make uninstall'.

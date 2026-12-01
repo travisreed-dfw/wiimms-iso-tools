@@ -50,6 +50,7 @@ BETA_VERSION		= 0
 			# 0:off  -1:"beta"  >0:"beta#"
 
 URI_HOME		= https://wit.wiimm.de/
+URI_SOURCE		= https://github.com/travisreed-dfw/wiimms-iso-tools
 URI_DOWNLOAD		= https://wit.wiimm.de/download
 URI_FILE		= https://wit.wiimm.de/file
 
@@ -87,6 +88,11 @@ export CC PREFIX
 
 DUMMY			:= $(shell $(SHELL) ./setup.sh)
 include Makefile.setup
+
+# " r1234" (Wiimm's SVN), " git 1a2b3c4d" (this fork) or "" (unknown)
+empty		:=
+REV_TEXT_SP	:= $(if $(REVISION_TEXT),$(empty) $(REVISION_TEXT))
+REV_SOURCE_URI	:= $(if $(filter svn,$(REVISION_SOURCE)),$(URI_VIEWVC)/?pathrev=$(REVISION_NEXT),$(if $(filter git,$(REVISION_SOURCE)),$(URI_SOURCE)/tree/$(REVISION),$(URI_SOURCE)))
 
 #------------------------------------------------------------------------------
 # format for logging messages, $1=job, $2=object, $3=more info
@@ -356,7 +362,7 @@ endif
 #-------------------------------------------------------------------------------
 
 DISTRIB_RM	= ./wit-v$(VERSION)-r
-DISTRIB_BASE	= wit-v$(VERSION)-r$(REVISION_NEXT)
+DISTRIB_BASE	= wit-v$(VERSION)$(if $(filter svn,$(REVISION_SOURCE)),-r$(REVISION_NEXT))
 DISTRIB_PATH	= ./$(DISTRIB_BASE)-$(SYSTEM2)
 DISTRIB_I386	= $(DISTRIB_BASE)-i386.tar.gz
 DISTRIB_X86_64	= $(DISTRIB_BASE)-x86_64.tar.gz
@@ -828,6 +834,9 @@ templates.sed: Makefile
 		's|@@BETA-VERSION@@|$(BETA_VERSION)|g;' \
 		's|@@BETA-SUFFIX@@|$(BETA_SUFFIX)|g;' \
 		's|@@REV@@|$(REVISION)|g;' \
+		's|@@REV-TEXT@@|$(REV_TEXT_SP)|g;' \
+		's|@@REV-SOURCE@@|$(REV_SOURCE_URI)|g;' \
+		's|@@URI-SOURCE@@|$(URI_SOURCE)|g;' \
 		's|@@REV-NUM@@|$(REVISION_NUM)|g;' \
 		's|@@REV-NEXT@@|$(REVISION_NEXT)|g;' \
 		's|@@BINTIME@@|$(BINTIME)|g;' \

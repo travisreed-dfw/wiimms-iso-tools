@@ -82,7 +82,7 @@
 
 #define NAME "wtest"
 #undef TITLE
-#define TITLE NAME " v" VERSION " r" REVISION " " SYSTEM2 " - " AUTHOR " - " DATE
+#define TITLE NAME " v" VERSION REVISION_TEXT " " SYSTEM2 " - " AUTHOR " - " DATE
 
 //
 ///////////////////////////////////////////////////////////////////////////////
