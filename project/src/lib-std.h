@@ -240,7 +240,7 @@ typedef enum enumIOMode
 {
 	IOM_IS_WBFS_PART	= 0x01, // is a WBFS partition
 	IOM_IS_IMAGE		= 0x02, // is a disc image (PLAIN, WDF, CISO, ...)
-	IOM_IS_COMPRESSED	= 0x04, // is a WIA or GCZ file
+	IOM_IS_COMPRESSED	= 0x04, // is a WIA, RVZ or GCZ file
 
 	IOM__IS_MASK		= 0x07,
 	IOM__IS_DEFAULT		= 0,
@@ -270,6 +270,7 @@ typedef enum enumOFT // open file mode
     OFT_WBFS,			// WBFS disc
     OFT_WIA,			// WIA file
     OFT_GCZ,			// GCZ file
+    OFT_RVZ,			// RVZ file
     OFT_FST,			// file system
 
     OFT__N,			// number of variants
@@ -445,6 +446,7 @@ typedef enum enumFileType
 	FT_A_GCZ	= 0x01000000,  // flag: file is a packed GCZ
 	FT_A_NKIT_ISO	= 0x02000000,  // flag: file is a packed NKIT/ISO
 	FT_A_NKIT_GCZ	= 0x04000000,  // flag: file is a packed NKIT/GCZ
+	FT_A_RVZ	= 0x08000000,  // flag: file is a packed RVZ
 
 	FT_A_REGFILE	= 0x0100000000ull,  // flag: file is a regular file
 	FT_A_BLOCKDEV	= 0x0200000000ull,  // flag: file is a block device
@@ -1328,6 +1330,7 @@ enumError ScanSetupFile
 ///////////////////////////////////////////////////////////////////////////////
 
 extern wd_compression_t opt_compr_method; // = WD_COMPR__DEFAULT
+extern bool opt_compr_set;		   // true: method set by an option
 extern int opt_compr_level;		  // = 0=default, 1..9=valid
 extern u32 opt_compr_chunk_size;	  // = 0=default
 
@@ -1347,7 +1350,7 @@ wd_compression_t ScanCompression
 
 int ScanOptCompression
 (
-    bool		set_oft_wia,	// true: output_file_type := OFT_WIA
+    enumOFT		set_oft,	// not OFT_UNKNOWN: set 'output_file_type'
     ccp			arg		// argument to scan
 );
 

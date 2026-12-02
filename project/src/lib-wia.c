@@ -41,6 +41,10 @@
 #include "lib-bzip2.h"
 #include "lib-lzma.h"
 
+#ifdef HAVE_ZSTD
+  #include <zstd.h>
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 
 
@@ -92,6 +96,12 @@ void ResetWIA
 	FREE(wia->raw_data);
 	FREE(wia->group);
 	FREE(wia->gdata);
+	FREE(wia->rvz_packed);
+	FREE(wia->rvz_buf);
+	FREE(wia->zstd_buf);
+     #ifdef HAVE_ZSTD
+	ZSTD_freeCCtx(wia->zstd_cctx);
+     #endif
 	wd_reset_memmap(&wia->memmap);
 
 	memset(wia,0,sizeof(*wia));
@@ -124,6 +134,8 @@ static u32 AllocBufferWIA
     wia->chunk_size	= chunk_size;
     wia->chunk_groups	= chunk_groups;
     wia->chunk_sectors	= chunk_groups * WII_GROUP_SECTORS;
+    wia->file_chunk_size = chunk_size;	// changed later for small RVZ chunks
+    wia->sub_chunks	= 1;
 
     u32 needed_tempbuf_size
 		= wia->chunk_groups
@@ -163,6 +175,28 @@ static u32 AllocBufferWIA
 
 ///////////////////////////////////////////////////////////////////////////////
 
+static void AllocBufferRVZ
+(
+    // RVZ allows chunks smaller than 2 MiB. 'gdata' is always at least 2 MiB
+    // (WIA_BASE_CHUNK_SIZE), because the hashes are calculated for such
+    // groups. So a 'gdata' consists of some file chunks.
+
+    wia_controller_t	* wia,		// valid pointer
+    u32			chunk_size	// chunk size: power of 2,
+					// >= RVZ_MIN_CHUNK_SIZE, < WIA_BASE_CHUNK_SIZE
+)
+{
+    DASSERT(wia);
+    DASSERT( chunk_size >= RVZ_MIN_CHUNK_SIZE && chunk_size < WIA_BASE_CHUNK_SIZE );
+    DASSERT( !( chunk_size & chunk_size - 1 ) );
+
+    AllocBufferWIA(wia,WIA_BASE_CHUNK_SIZE,false,false);
+    wia->file_chunk_size = chunk_size;
+    wia->sub_chunks = WIA_BASE_CHUNK_SIZE / chunk_size;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
 u32 CalcMemoryUsageWIA
 (
     wd_compression_t	compression,	// compression method
@@ -195,6 +229,10 @@ u32 CalcMemoryUsageWIA
 
 	case WD_COMPR_LZMA2:
 	    size += CalcMemoryUsageLZMA2(compr_level,is_writing);
+	    break;
+
+	case WD_COMPR_ZSTD:
+	    size += 2 * wia.chunk_size; // only a rough estimation
 	    break;
     }
 
@@ -250,6 +288,11 @@ int CalcDefaultSettingsWIA
 	    level = CalcCompressionLevelLZMA(level);
 	    //clevel = WIA_DEF_CHUNK_FACTOR; // == default setting
 	    break;
+
+	case WD_COMPR_ZSTD:
+	    if ( level < 1 || level > 9 )
+		level = RVZ_DEF_ZSTD_LEVEL;
+	    break;
     }
 
 
@@ -302,7 +345,8 @@ bool IsWIA
     const wia_file_head_t * fhead = data;
     if ( data_size >= sizeof(wia_file_head_t) )
     {
-	if (!memcmp(fhead->magic,WIA_MAGIC,sizeof(fhead->magic)))
+	if (   !memcmp(fhead->magic,WIA_MAGIC,sizeof(fhead->magic))
+	    || !memcmp(fhead->magic,RVZ_MAGIC,sizeof(fhead->magic)) )
 	{
 	    sha1_hash_t hash;
 	    SHA1( (u8*)fhead, sizeof(*fhead)-sizeof(fhead->file_head_hash), hash );
@@ -378,7 +422,7 @@ static u64 calc_group_size
     wia_group_t * grp = wia->group + first_group;
     while ( n_groups-- > 0 )
     {
-	size += ntohl(grp->data_size);
+	size += ntohl(grp->data_size) & ~RVZ_COMPRESSED_FLAG; // WIA: never set
 	grp++;
     }
 
@@ -426,6 +470,156 @@ static enumError expand_segments
 	seg = (wia_segment_t*)( seg->data + size );
     }
     
+    return ERR_OK;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+static u8 * need_buf
+(
+    u8			** buf,		// pointer to the buffer pointer
+    u32			* buf_size,	// pointer to the alloced size
+    u32			needed		// needed size
+)
+{
+    DASSERT(buf);
+    DASSERT(buf_size);
+    if ( !*buf || *buf_size < needed )
+    {
+	FREE(*buf);
+	*buf = MALLOC(needed);
+	*buf_size = needed;
+    }
+    return *buf;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+static enumError decompress_data
+(
+    SuperFile_t		* sf,		// source file
+    wd_compression_t	compression,	// compression method, not PURGE
+    u64			file_offset,	// file offset
+    u32			file_data_size,	// file data size
+    void		* dest,		// valid pointer to destination
+    u32			dest_size,	// size of destination
+    u32			* dest_written	// store number of bytes written to 'dest'
+)
+{
+    DASSERT(sf);
+    DASSERT(sf->wia);
+    DASSERT(dest);
+    DASSERT(dest_written);
+
+    wia_controller_t * wia = sf->wia;
+    *dest_written = 0;
+
+    switch (compression)
+    {
+      //----------------------------------------------------------------------
+
+      case WD_COMPR_NONE:
+      {
+	if ( file_data_size > dest_size )
+	    return ERROR0(ERR_WIA_INVALID,
+		"WIA chunk size too large: %s\n",sf->f.fname);
+
+	enumError err = ReadAtF( &sf->f, file_offset, dest, file_data_size );
+	if (err)
+	    return err;
+	*dest_written = file_data_size;
+      }
+      break;
+
+      //----------------------------------------------------------------------
+
+      case WD_COMPR_BZIP2:
+
+ #ifdef NO_BZIP2
+	return ERROR0(ERR_NOT_IMPLEMENTED,
+			"No WIA/BZIP2 support for this release! Sorry!\n");
+ #else
+      {
+	ASSERT(sf->f.fp);
+	enumError err = SeekF(&sf->f,file_offset);
+	if (err)
+	    return err;
+
+	BZIP2_t bz;
+	err = DecBZIP2_Open(&bz,&sf->f);
+	if (err)
+	    return err;
+
+	// bzip2 reads direct from the stream, so the file position is unknown
+	// now. Without this, a second read at the same offset doesn't seek.
+	// RVZ does that if groups share their data.
+	sf->f.file_off = (off_t)-1;
+
+	err = DecBZIP2_Read(&bz,dest,dest_size,dest_written);
+	if (err)
+	    return err;
+
+	err = DecBZIP2_Close(&bz);
+	if (err)
+	    return err;
+      }
+      break;
+
+ #endif // !NO_BZIP2
+
+      //----------------------------------------------------------------------
+
+      case WD_COMPR_LZMA:
+      case WD_COMPR_LZMA2:
+      {
+	noPRINT("SEEK TO %llx=%llu\n",file_offset,file_offset);
+	enumError err = SeekF(&sf->f,file_offset);
+	if (err)
+	    return err;
+
+	err = compression == WD_COMPR_LZMA
+		? DecLZMA_File2Buf( sf, file_data_size, dest, dest_size,
+					dest_written, wia->disc.compr_data )
+		: DecLZMA2_File2Buf( sf, file_data_size, dest, dest_size,
+					dest_written, wia->disc.compr_data );
+	if (err)
+	    return err;
+      }
+      break;
+
+      //----------------------------------------------------------------------
+
+      case WD_COMPR_ZSTD:
+
+ #ifndef HAVE_ZSTD
+	return ERROR0(ERR_NOT_IMPLEMENTED,
+		"This RVZ uses the compression method ZSTD, but this build"
+		" has no `zstd´ support: %s\n",sf->f.fname);
+ #else
+      {
+	u8 * src = need_buf(&wia->zstd_buf,&wia->zstd_buf_size,file_data_size);
+	enumError err = ReadAtF( &sf->f, file_offset, src, file_data_size );
+	if (err)
+	    return err;
+
+	const size_t stat = ZSTD_decompress(dest,dest_size,src,file_data_size);
+	if (ZSTD_isError(stat))
+	    return ERROR0(ERR_WIA_INVALID,
+		"Error while decompressing ZSTD data (%s): %s\n",
+		ZSTD_getErrorName(stat), sf->f.fname );
+	*dest_written = stat;
+      }
+      break;
+
+ #endif // HAVE_ZSTD
+
+      //----------------------------------------------------------------------
+
+      case WD_COMPR_PURGE:
+      case WD_COMPR__N:
+	return ERROR0(ERR_INTERNAL,0);
+    }
+
     return ERR_OK;
 }
 
@@ -520,60 +714,12 @@ static enumError read_data
       //----------------------------------------------------------------------
 
       case WD_COMPR_BZIP2:
-
- #ifdef NO_BZIP2
-	return ERROR0(ERR_NOT_IMPLEMENTED,
-			"No WIA/BZIP2 support for this release! Sorry!\n");
- #else
-      { 
-	ASSERT(sf->f.fp);
-	enumError err = SeekF(&sf->f,file_offset);
-	if (err)
-	    return err;
-
-	BZIP2_t bz;
-	err = DecBZIP2_Open(&bz,&sf->f);
-	if (err)
-	    return err;
-
-	err = DecBZIP2_Read(&bz,dest,dest_size,&data_bytes_read);
-	if (err)
-	    return err;
-
-	err = DecBZIP2_Close(&bz);
-	if (err)
-	    return err;
-      }
-      break;
-
- #endif // !NO_BZIP2
-
-      //----------------------------------------------------------------------
-
       case WD_COMPR_LZMA:
-      {
-	noPRINT("SEEK TO %llx=%llu\n",file_offset,file_offset);
-	enumError err = SeekF(&sf->f,file_offset);
-	if (err)
-	    return err;
-
-	err = DecLZMA_File2Buf( sf, file_data_size, dest, dest_size,
-				&data_bytes_read, wia->disc.compr_data );
-	if (err)
-	    return err;
-      }
-      break;
-
-      //----------------------------------------------------------------------
-
       case WD_COMPR_LZMA2:
+      case WD_COMPR_ZSTD:
       {
-	enumError err = SeekF(&sf->f,file_offset);
-	if (err)
-	    return err;
-
-	err = DecLZMA2_File2Buf( sf, file_data_size, dest, dest_size,
-				&data_bytes_read, wia->disc.compr_data );
+	enumError err = decompress_data( sf, wia->disc.compression, file_offset,
+				file_data_size, dest, dest_size, &data_bytes_read );
 	if (err)
 	    return err;
       }
@@ -611,14 +757,394 @@ static enumError read_data
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+///////////////			RVZ read helpers		///////////////
+///////////////////////////////////////////////////////////////////////////////
+// The junk data of GameCube and Wii discs is created by a lagged Fibonacci
+// generator (f=xor, j=32, k=521). RVZ stores only the seed of such data.
+// 'buf' holds the generator state in the byte order of the output.
+
+enum
+{
+    RVZ_LFG_K		= 521,
+    RVZ_LFG_J		= 32,
+    RVZ_LFG_SEED_WORDS	= RVZ_SEED_SIZE / 4,
+    RVZ_LFG_BYTES	= RVZ_LFG_K * 4,
+};
+
+typedef struct rvz_lfg_t
+{
+    u32			buf[RVZ_LFG_K];	// state, ready for output
+    u32			pos;		// byte position in 'buf'
+}
+rvz_lfg_t;
+
+//-----------------------------------------------------------------------------
+
+static void rvz_lfg_forward ( rvz_lfg_t * lfg )
+{
+    DASSERT(lfg);
+
+    int i;
+    for ( i = 0; i < RVZ_LFG_J; i++ )
+	lfg->buf[i] ^= lfg->buf[ i + RVZ_LFG_K - RVZ_LFG_J ];
+    for ( ; i < RVZ_LFG_K; i++ )
+	lfg->buf[i] ^= lfg->buf[ i - RVZ_LFG_J ];
+}
+
+//-----------------------------------------------------------------------------
+
+static void rvz_lfg_setup
+(
+    rvz_lfg_t		* lfg,		// generator to setup
+    const u8		* seed,		// RVZ_SEED_SIZE bytes, big endian words
+    u32			skip		// number of output bytes to skip
+)
+{
+    DASSERT(lfg);
+    DASSERT(seed);
+
+    int i;
+    u32 * buf = lfg->buf;
+    for ( i = 0; i < RVZ_LFG_SEED_WORDS; i++ )
+	buf[i] = be32( seed + 4*i );
+    for ( ; i < RVZ_LFG_K; i++ )
+	buf[i] = buf[i-17] << 23 ^ buf[i-16] >> 9 ^ buf[i-1];
+
+    // The output bytes of a word are: bits 31..24, 25..18 (!), 15..8, 7..0.
+    // Xor doesn't care about that, so convert the words only once.
+    for ( i = 0; i < RVZ_LFG_K; i++ )
+	buf[i] = htonl( ( buf[i] & 0xff00ffff ) | ( buf[i] >> 2 & 0x00ff0000 ) );
+
+    for ( i = 0; i < 4; i++ )
+	rvz_lfg_forward(lfg);
+
+    for ( ; skip >= RVZ_LFG_BYTES; skip -= RVZ_LFG_BYTES )
+	rvz_lfg_forward(lfg);
+    lfg->pos = skip;
+}
+
+//-----------------------------------------------------------------------------
+
+static void rvz_lfg_read
+(
+    rvz_lfg_t		* lfg,		// valid generator
+    u8			* dest,		// destination buffer
+    u32			size		// number of bytes to create
+)
+{
+    DASSERT(lfg);
+    DASSERT(dest);
+
+    while ( size > 0 )
+    {
+	u32 n = RVZ_LFG_BYTES - lfg->pos;
+	if ( n > size )
+	     n = size;
+	memcpy( dest, (u8*)lfg->buf + lfg->pos, n );
+	dest += n;
+	size -= n;
+	lfg->pos += n;
+	if ( lfg->pos == RVZ_LFG_BYTES )
+	{
+	    rvz_lfg_forward(lfg);
+	    lfg->pos = 0;
+	}
+    }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+void CreateJunkRVZ
+(
+    const u8		* seed,		// RVZ_SEED_SIZE bytes
+    u64			data_offset,	// offset of the data, relative to the start
+					// of the raw data or partition data
+    void		* dest,		// destination buffer
+    u32			size		// number of bytes to create
+)
+{
+    // The generator restarts at each sector, hashes not counted.
+
+    rvz_lfg_t lfg;
+    rvz_lfg_setup( &lfg, seed, data_offset % WII_SECTOR_SIZE );
+    rvz_lfg_read(&lfg,dest,size);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+static enumError rvz_unpack
+(
+    SuperFile_t		* sf,		// source file, for error messages
+    const u8		* src,		// RVZ packed data
+    u32			src_size,	// size of 'src'
+    u8			* dest,		// destination buffer
+    u32			dest_size,	// expected size of unpacked data
+    u64			data_offset	// offset of the data, relative to the start
+					// of the raw data or partition data
+)
+{
+    DASSERT(sf);
+    DASSERT(src);
+    DASSERT(dest);
+
+    const u8 * src_end  = src + src_size;
+    u8 * dest_end = dest + dest_size;
+
+    while ( src < src_end )
+    {
+	if ( src_end - src < 4 )
+	    goto invalid;
+	u32 size = be32(src);
+	src += 4;
+
+	if ( size & RVZ_JUNK_FLAG )
+	{
+	    size &= ~RVZ_JUNK_FLAG;
+	    if ( src_end - src < RVZ_SEED_SIZE || size > dest_end - dest )
+		goto invalid;
+
+	    CreateJunkRVZ(src,data_offset,dest,size);
+	    src += RVZ_SEED_SIZE;
+	}
+	else
+	{
+	    if ( size > src_end - src || size > dest_end - dest )
+		goto invalid;
+	    memcpy(dest,src,size);
+	    src += size;
+	}
+	dest += size;
+	data_offset += size;
+    }
+
+    if ( dest == dest_end )
+	return ERR_OK;
+
+ invalid:
+    return ERROR0(ERR_WIA_INVALID,"Invalid RVZ packed data: %s\n",sf->f.fname);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+static enumError read_rvz_chunk
+(
+    SuperFile_t		* sf,		// source file
+    u32			group,		// index of the group
+    u8			* dest,		// destination buffer
+    u32			dest_size,	// size of the chunk data
+    u32			n_except_lists,	// number of exception lists of the chunk
+    const u8		** except,	// store a pointer to the exception lists,
+					// or NULL if all lists are empty
+    u32			* except_size,	// store size of exception lists
+    u64			data_offset	// offset of the data, relative to the start
+					// of the raw data or partition data
+)
+{
+    DASSERT(sf);
+    DASSERT(sf->wia);
+    DASSERT(dest);
+    DASSERT(except);
+    DASSERT(except_size);
+
+    wia_controller_t * wia = sf->wia;
+    DASSERT( group < wia->group_used );
+    DASSERT( wia->rvz_packed );
+
+    *except = 0;
+    *except_size = 0;
+
+    const wia_group_t * grp = wia->group + group;
+    u32 file_size = ntohl(grp->data_size);
+    const wd_compression_t compr = file_size & RVZ_COMPRESSED_FLAG
+				 ? wia->disc.compression : WD_COMPR_NONE;
+    file_size &= ~RVZ_COMPRESSED_FLAG;
+    if (!file_size)
+    {
+	memset(dest,0,dest_size);
+	return ERR_OK;
+    }
+
+    const u32 packed_size = wia->rvz_packed[group];
+    const u32 payload_size = packed_size ? packed_size : dest_size;
+
+    u64 buf_size = n_except_lists
+		 * ( sizeof(wia_except_list_t)
+			+ RVZ_MAX_EXCEPT_PER_LIST * sizeof(wia_exception_t) )
+		 + 4 + (u64)payload_size;
+    if ( compr == WD_COMPR_NONE && buf_size < file_size )
+	buf_size = file_size;
+    if ( buf_size > 0x7fffffff )
+	return ERROR0(ERR_WIA_INVALID,"RVZ chunk too large: %s\n",sf->f.fname);
+
+    u8 * buf = need_buf(&wia->rvz_buf,&wia->rvz_buf_size,buf_size);
+    u32 buf_used;
+    enumError err = decompress_data( sf, compr, (u64)ntohl(grp->data_off4) << 2,
+					file_size, buf, buf_size, &buf_used );
+    if (err)
+	return err;
+
+
+    //--- exception lists
+
+    u32 pos = 0;
+    while ( n_except_lists-- > 0 )
+    {
+	if ( pos + sizeof(wia_except_list_t) > buf_used )
+	    goto invalid;
+	pos += sizeof(wia_except_list_t) + be16(buf+pos) * sizeof(wia_exception_t);
+	if ( pos > buf_used )
+	    goto invalid;
+    }
+
+    if (pos)
+    {
+	*except = buf;
+	*except_size = pos;
+	if ( compr == WD_COMPR_NONE )
+	    pos = pos + 3 & ~(u32)3; // u32 alignment
+    }
+
+
+    //--- data
+
+    if ( pos > buf_used || buf_used - pos != payload_size )
+	goto invalid;
+
+    if (packed_size)
+	return rvz_unpack(sf,buf+pos,packed_size,dest,dest_size,data_offset);
+
+    memcpy(dest,buf+pos,dest_size);
+    return ERR_OK;
+
+ invalid:
+    return ERROR0(ERR_WIA_INVALID,
+		"RVZ chunk size miss match [group %u]: %s\n", group, sf->f.fname );
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+static enumError read_rvz_gdata
+(
+    SuperFile_t		* sf,		// source file
+    u32			group,		// index of the first group to read
+    u32			size,		// size of all data to read
+    bool		have_except,	// true: data contains exception lists,
+					// they are stored in tempbuf
+    u32			first_group,	// first group of the raw or partition data
+    u32			n_groups	// number of groups of that data
+)
+{
+    DASSERT(sf);
+    DASSERT(sf->wia);
+    wia_controller_t * wia = sf->wia;
+    DASSERT( size <= wia->gdata_size );
+
+    // A chunk of partition data has one exception list for each 2 MiB, but
+    // at least 1. Small chunks are joined to the 2 MiB of 'gdata', and so
+    // their lists are joined to a single list.
+
+    const u32 chunk_sectors = wia->file_chunk_size / WII_SECTOR_SIZE;
+    const u32 chunk_data_size = have_except
+			? chunk_sectors * WII_SECTOR_DATA_SIZE
+			: wia->file_chunk_size;
+    const u32 n_except_lists = !have_except ? 0
+			: wia->sub_chunks > 1 ? 1 : wia->chunk_groups;
+    const bool join_except = have_except && wia->sub_chunks > 1;
+
+    u8 * except_dest = tempbuf;
+    u8 * except_end  = tempbuf + tempbuf_size
+		     - WII_GROUP_HASH_SIZE * wia->chunk_groups;
+    u32 n_joined = 0;
+    if (join_except)
+	except_dest += sizeof(wia_except_list_t);
+
+    memset(wia->gdata+size,0,wia->gdata_size-size);
+
+    u32 done = 0, sub;
+    for ( sub = 0; done < size; sub++, group++ )
+    {
+	if ( group < first_group || group - first_group >= n_groups
+		|| group >= wia->group_used )
+	{
+	    return ERROR0(ERR_WIA_INVALID,
+			"Access to invalid group: %s\n",sf->f.fname);
+	}
+
+	u32 chunk_size = size - done;
+	if ( chunk_size > chunk_data_size )
+	     chunk_size = chunk_data_size;
+
+	const u8 * except;
+	u32 except_size;
+	enumError err = read_rvz_chunk( sf, group, wia->gdata + done, chunk_size,
+			n_except_lists, &except, &except_size,
+			(u64)( group - first_group ) * chunk_data_size );
+	if (err)
+	    return err;
+	done += chunk_size;
+
+	if (!have_except)
+	    continue;
+
+	if (!except)
+	{
+	    if (!join_except)
+	    {
+		// all lists are empty
+		const u32 fill = n_except_lists * sizeof(wia_except_list_t);
+		memset(except_dest,0,fill);
+		except_dest += fill;
+	    }
+	    continue;
+	}
+
+	if (join_except)
+	{
+	    except      += sizeof(wia_except_list_t);
+	    except_size -= sizeof(wia_except_list_t);
+	}
+	if ( except_size > except_end - except_dest )
+	    return ERROR0(ERR_WIA_INVALID,
+			"Too many hash exceptions: %s\n",sf->f.fname);
+	memcpy(except_dest,except,except_size);
+
+	if (join_except)
+	{
+	    // the offsets are relative to the chunk => make them relative to 2 MiB
+	    const u32 add = sub * chunk_sectors * WII_SECTOR_HASH_SIZE;
+	    wia_exception_t * ex  = (wia_exception_t*)except_dest;
+	    wia_exception_t * end = (wia_exception_t*)( except_dest + except_size );
+	    for ( ; ex < end; ex++, n_joined++ )
+		ex->offset = htons( ntohs(ex->offset) + add );
+	}
+	except_dest += except_size;
+    }
+
+    if (join_except)
+    {
+	if ( n_joined > 0xffff )
+	    return ERROR0(ERR_WIA_INVALID,
+			"Too many hash exceptions: %s\n",sf->f.fname);
+	((wia_except_list_t*)tempbuf)->n_exceptions = htons(n_joined);
+    }
+
+    return ERR_OK;
+}
+
+//
+///////////////////////////////////////////////////////////////////////////////
+///////////////			read group data			///////////////
+///////////////////////////////////////////////////////////////////////////////
 
 static enumError read_gdata
 (
     SuperFile_t		* sf,		// source file
     u32			group,		// group index
     u32			size,		// group size
-    bool		have_except	// true: data contains exception list and
+    bool		have_except,	// true: data contains exception list and
 					// the exception list is stored in tempbuf
+    u32			first_group,	// first group of the raw or partition data
+    u32			n_groups	// number of groups of that data
 )
 {
     DASSERT(sf);
@@ -631,6 +1157,9 @@ static enumError read_gdata
 
 
     wia->gdata_group = group;
+    if (wia->is_rvz)
+	return read_rvz_gdata(sf,group,size,have_except,first_group,n_groups);
+
     wia_group_t * grp = wia->group + group;
     u32 gsize = ntohl(grp->data_size);
     if (gsize)
@@ -653,15 +1182,18 @@ static enumError read_part_gdata
     SuperFile_t		* sf,		// source file
     u32			part_index,	// partition index
     u32			group,		// group index
-    u32			size		// group size
+    u32			size,		// group size
+    const wia_part_data_t * pd		// partition data of the group
 )
 {
     DASSERT(sf);
     DASSERT(sf->wia);
+    DASSERT(pd);
 
     noPRINT("SIZE = %x -> %x\n", size, size / WII_SECTOR_SIZE * WII_SECTOR_DATA_SIZE );
     enumError err = read_gdata( sf, group,
-				size / WII_SECTOR_SIZE * WII_SECTOR_DATA_SIZE, true );
+				size / WII_SECTOR_SIZE * WII_SECTOR_DATA_SIZE, true,
+				pd->group_index, pd->n_groups );
     if (err)
 	return err;
     
@@ -715,7 +1247,9 @@ static enumError read_part_gdata
 			    "EXCEPT: %4x: %02x %02x %02x %02x\n",
 			    ntohs(except->offset), except->hash[0],
 			    except->hash[1], except->hash[2], except->hash[3] );
-		DASSERT( ntohs(except->offset) + WII_HASH_SIZE <= WII_GROUP_HASH_SIZE );
+		if ( ntohs(except->offset) + WII_HASH_SIZE > WII_GROUP_HASH_SIZE )
+			return ERROR0(ERR_WIA_INVALID,
+				"Invalid hash exception: %s\n",sf->f.fname);
 		memcpy( hashtab + ntohs(except->offset), except->hash, WII_HASH_SIZE );
 	    }
 	}
@@ -848,7 +1382,8 @@ enumError ReadWIA
 		    const int base_sector = item->offset / WII_SECTOR_SIZE;
 		    const int sector      = overlap1 / WII_SECTOR_SIZE - base_sector;
 		    const int base_group  = sector / wia->chunk_sectors;
-		    const int group       = base_group + ntohl(rdata->group_index);
+		    const int group       = base_group * wia->sub_chunks
+					  + ntohl(rdata->group_index);
 
 		    u64 base_off = base_sector * (u64)WII_SECTOR_SIZE
 				 + base_group  * (u64)wia->chunk_size;
@@ -860,7 +1395,7 @@ enumError ReadWIA
 			    base_sector, sector,
 			    base_group, group, wia->group_used,
 			    base_off, end_off, end );
-		    DASSERT( base_group < ntohl(rdata->n_groups) );
+		    DASSERT( base_group * wia->sub_chunks < ntohl(rdata->n_groups) );
 		    DASSERT( group >= 0 && group < wia->group_used );
 
 		    if ( group != wia->gdata_group )
@@ -868,7 +1403,8 @@ enumError ReadWIA
 			noPRINT("----- SETUP RAW%4u GROUP %4u/%4u>%4u, off=%9llx, size=%6llx\n",
 				item->index, base_group, ntohl(rdata->n_groups), group,
 				base_off, end_off - base_off );
-			enumError err = read_gdata( sf, group, end_off - base_off, false );
+			enumError err = read_gdata( sf, group, end_off - base_off, false,
+				ntohl(rdata->group_index), ntohl(rdata->n_groups) );
 			DASSERT( group == wia->gdata_group );
 			if (err)
 			    return err;
@@ -907,7 +1443,7 @@ enumError ReadWIA
 		    if ( end_off > end )
 			 end_off = end;
 
-		    group += pd->group_index;
+		    group = group * wia->sub_chunks + pd->group_index;
 		    DASSERT( group >= 0 && group < wia->group_used );
 
 		    if ( group != wia->gdata_group || item->index != wia->gdata_part )
@@ -917,7 +1453,7 @@ enumError ReadWIA
 				group - pd->group_index, pd->n_groups, group,
 				base_off, end_off-base_off );
 			enumError err
-			    = read_part_gdata( sf, item->index, group, end_off-base_off );
+			    = read_part_gdata( sf, item->index, group, end_off-base_off, pd );
 			if (err)
 			    return err;
 		    }
@@ -1031,25 +1567,27 @@ enumError SetupReadWIA
 	return err;
 
     const bool is_wia = IsWIA(fhead,sizeof(*fhead),0,0,0);
+    wia->is_rvz = !memcmp(fhead->magic,RVZ_MAGIC,sizeof(fhead->magic));
     wia_ntoh_file_head(fhead,fhead);
     if ( !is_wia || fhead->disc_size > MiB )
 	return ERROR0(ERR_WIA_INVALID,"Invalid file header: %s\n",sf->f.fname);
 
-    if ( WIA_VERSION < fhead->version_compatible
-	|| fhead->version < WIA_VERSION_READ_COMPATIBLE )
+    const enumOFT oft	= wia->is_rvz ? OFT_RVZ : OFT_WIA;
+    ccp fmt_name	= wia->is_rvz ? "RVZ" : "WIA";
+    const u32 version	= wia->is_rvz ? RVZ_VERSION : WIA_VERSION;
+    const u32 version_read_compatible
+			= wia->is_rvz ? RVZ_VERSION_READ_COMPATIBLE
+				      : WIA_VERSION_READ_COMPATIBLE;
+
+    if ( version < fhead->version_compatible
+	|| fhead->version < version_read_compatible )
     {
-	if ( WIA_VERSION_READ_COMPATIBLE < WIA_VERSION )
-	    return ERROR0(ERR_WIA_INVALID,
-		"WIA version %s is not supported (compatible %s .. %s): %s\n",
+	return ERROR0(ERR_WIA_INVALID,
+		"%s version %s is not supported (compatible %s .. %s): %s\n",
+		fmt_name,
 		PrintVersionWIA(0,0,fhead->version),
-		PrintVersionWIA(0,0,WIA_VERSION_READ_COMPATIBLE),
-		PrintVersionWIA(0,0,WIA_VERSION),
-		sf->f.fname );
-	else
-	    return ERROR0(ERR_WIA_INVALID,
-		"WIA version %s is not supported (%s expected): %s\n",
-		PrintVersionWIA(0,0,fhead->version),
-		PrintVersionWIA(0,0,WIA_VERSION),
+		PrintVersionWIA(0,0,version_read_compatible),
+		PrintVersionWIA(0,0,version),
 		sf->f.fname );
     }
 
@@ -1057,7 +1595,7 @@ enumError SetupReadWIA
     //----- check file size
 
     if ( sf->f.st.st_size < fhead->wia_file_size )
-	SetupSplitWFile(&sf->f,OFT_WIA,0);
+	SetupSplitWFile(&sf->f,oft,0);
 
     if ( sf->f.st.st_size != fhead->wia_file_size )
 	return ERROR0(ERR_WIA_INVALID,
@@ -1084,12 +1622,29 @@ enumError SetupReadWIA
     wia_disc_t *disc = &wia->disc;
     wia_ntoh_disc(disc,(wia_disc_t*)tempbuf);
 
-    AllocBufferWIA(wia,disc->chunk_size,false,false);
-    if ( wia->chunk_size != disc->chunk_size )
-	return ERROR0(ERR_WIA_INVALID,
-	    "Only multiple of %s, but not %s, are supported as a chunk size: %s\n",
+    if ( wia->is_rvz && disc->chunk_size < WIA_BASE_CHUNK_SIZE )
+    {
+	// RVZ allows small chunks: a power of 2 and at least 32 KiB.
+	// Some of them are joined to the 2 MiB that 'gdata' needs at least.
+
+	if ( disc->chunk_size < RVZ_MIN_CHUNK_SIZE
+		|| disc->chunk_size & disc->chunk_size - 1 )
+	{
+	    return ERROR0(ERR_WIA_INVALID,
+		"Invalid RVZ chunk size %u: %s\n", disc->chunk_size, sf->f.fname );
+	}
+
+	AllocBufferRVZ(wia,disc->chunk_size);
+    }
+    else
+    {
+	AllocBufferWIA(wia,disc->chunk_size,false,false);
+	if ( wia->chunk_size != disc->chunk_size )
+	    return ERROR0(ERR_WIA_INVALID,
+		"Only multiple of %s, but not %s, are supported as a chunk size: %s\n",
 		wd_print_size_1024(0,0,wia->chunk_size,false),
 		wd_print_size_1024(0,0,disc->chunk_size,false), sf->f.fname );
+    }
 
 
     //----- read and check partition header
@@ -1125,12 +1680,30 @@ enumError SetupReadWIA
 
     //----- check compression method
 
+    if ( wia->is_rvz ? disc->compression == WD_COMPR_PURGE
+		     : disc->compression == WD_COMPR_ZSTD )
+    {
+	return ERROR0(ERR_WIA_INVALID,
+		"Compression method #%u (%s) is not allowed for %s: %s\n",
+		disc->compression,
+		wd_get_compression_name(disc->compression,"unknown"),
+		fmt_name, sf->f.fname );
+    }
+
     switch ((wd_compression_t)disc->compression)
     {
 	case WD_COMPR__N:
 	case WD_COMPR_NONE:
 	case WD_COMPR_PURGE:
 	    // nothing to do
+	    break;
+
+	case WD_COMPR_ZSTD:
+	 #ifndef HAVE_ZSTD
+	    return ERROR0(ERR_NOT_IMPLEMENTED,
+		"This RVZ uses the compression method ZSTD, but this build"
+		" has no `zstd´ support: %s\n",sf->f.fname);
+	 #endif
 	    break;
 
 	case WD_COMPR_BZIP2:
@@ -1192,7 +1765,29 @@ enumError SetupReadWIA
 	const u32 group_len = wia->group_used * sizeof(wia_group_t);
 	wia->group = MALLOC(group_len);
 
-	err = read_data( sf, disc->group_off, disc->group_size,
+	if (wia->is_rvz)
+	{
+	    // split the list into 'wia_group_t' and 'rvz_packed_size'
+
+	    const u32 rvz_len = wia->group_used * sizeof(rvz_group_t);
+	    rvz_group_t * rvz_group = MALLOC(rvz_len);
+	    err = read_data( sf, disc->group_off, disc->group_size,
+				0, rvz_group, rvz_len );
+	    if (!err)
+	    {
+		wia->rvz_packed = MALLOC( wia->group_used * sizeof(*wia->rvz_packed) );
+		u32 i;
+		for ( i = 0; i < wia->group_used; i++ )
+		{
+		    wia->group[i].data_off4 = rvz_group[i].data_off4;
+		    wia->group[i].data_size = rvz_group[i].data_size;
+		    wia->rvz_packed[i] = ntohl(rvz_group[i].rvz_packed_size);
+		}
+	    }
+	    FREE(rvz_group);
+	}
+	else
+	    err = read_data( sf, disc->group_off, disc->group_size,
 			 0, wia->group, group_len );
 	if (err)
 	    return err;
@@ -1272,18 +1867,19 @@ enumError SetupReadWIA
 
     if ( verbose > 2 )
     {
-	printf("  Compression mode: %s (method %s, level %u, chunk size %u MiB, mem ~%u MiB)\n",
+	printf("  Compression mode: %s (method %s, level %d, chunk size %s, mem ~%u MiB)\n",
 		wd_print_compression(0,0,disc->compression,
 				disc->compr_level,disc->chunk_size,2),
 		wd_get_compression_name(disc->compression,"?"),
-		disc->compr_level, disc->chunk_size / MiB,
+		(int)disc->compr_level,
+		wd_print_size_1024(0,0,disc->chunk_size,false),
 		( wia->memory_usage + MiB/2 ) / MiB );
 	fflush(0);
     }
 
     if ( logging > 0 )
     {
-	printf("\nWIA memory map:\n\n");
+	printf("\n%s memory map:\n\n",fmt_name);
 	wd_print_memmap(stdout,3,&wia->memmap);
 	putchar('\n');
     }
@@ -1293,7 +1889,7 @@ enumError SetupReadWIA
 
     sf->file_size = fhead->iso_file_size;
     wia->is_valid = true;
-    SetupIOD(sf,OFT_WIA,OFT_WIA);
+    SetupIOD(sf,oft,oft);
 
     return ERR_OK;
 }
@@ -1534,6 +2130,49 @@ static enumError write_data
 
       //----------------------------------------------------------------------
 
+      case WD_COMPR_ZSTD:
+ #ifndef HAVE_ZSTD
+	return ERROR0(ERR_NOT_IMPLEMENTED,
+			"No ZSTD support for this build! Sorry!\n");
+ #else
+      {
+	if (!wia->zstd_cctx)
+	{
+	    wia->zstd_cctx = ZSTD_createCCtx();
+	    if (!wia->zstd_cctx)
+		return ERROR0(ERR_OUT_OF_MEMORY,"Can't create ZSTD context.\n");
+	}
+	ZSTD_CCtx * cctx = wia->zstd_cctx;
+	ZSTD_CCtx_reset(cctx,ZSTD_reset_session_only);
+	ZSTD_CCtx_setParameter(cctx,ZSTD_c_compressionLevel,wia->disc.compr_level);
+
+	const u32 out_size = ZSTD_compressBound( except_size + data_size ) + 0x400;
+	ZSTD_outBuffer out
+		= { need_buf(&wia->zstd_buf,&wia->zstd_buf_size,out_size), out_size, 0 };
+	ZSTD_inBuffer in1 = { except, except_size, 0 };
+	ZSTD_inBuffer in2 = { data_ptr, data_size, 0 };
+
+	size_t stat = 0;
+	if (except_size)
+	    stat = ZSTD_compressStream2(cctx,&out,&in1,ZSTD_e_continue);
+	if (!ZSTD_isError(stat))
+	    stat = ZSTD_compressStream2(cctx,&out,&in2,ZSTD_e_end);
+	if ( ZSTD_isError(stat) || stat || in1.pos != in1.size || in2.pos != in2.size )
+	    return ERROR0(ERR_WRITE_FAILED,
+			"Error while compressing data with ZSTD (%s): %s\n",
+			ZSTD_isError(stat) ? ZSTD_getErrorName(stat) : "buffer full",
+			sf->f.fname );
+
+	written = out.pos;
+	enumError err = WriteAtF( &sf->f, wia->write_data_off, out.dst, written );
+	if (err)
+	    return err;
+      }
+      break;
+ #endif // HAVE_ZSTD
+
+      //----------------------------------------------------------------------
+
       // no default case defined
       //	=> compiler checks the existence of all enum values
 
@@ -1544,9 +2183,14 @@ static enumError write_data
 
     if ( group >= 0 && group < wia->group_used )
     {
+	// RVZ marks each group that isn't stored with method NONE
+	const u32 flag = wia->is_rvz && written
+				&& wia->disc.compression != WD_COMPR_NONE
+			? RVZ_COMPRESSED_FLAG : 0;
+
 	wia_group_t * grp = wia->group + group;
 	grp->data_off4 = htonl( written ? wia->write_data_off >> 2 : 0 );
-	grp->data_size = htonl( written );
+	grp->data_size = htonl( written | flag );
     }
 
     wia->write_data_off += written + 3 & ~3;
@@ -1556,6 +2200,99 @@ static enumError write_data
     if (write_count)
 	*write_count = written;
 
+    return ERR_OK;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+static enumError write_raw_data
+(
+    // Write raw data, that begins at a chunk boundary, to 1 or more groups.
+    // Only RVZ with a chunk size below 2 MiB needs more than 1 group.
+
+    struct SuperFile_t	* sf,		// destination file
+    const void		* data_ptr,	// u32-aligned pointer to data
+    u32			data_size,	// size of data
+    int			group		// index of first group
+)
+{
+    DASSERT(sf);
+    DASSERT(sf->wia);
+    wia_controller_t * wia = sf->wia;
+
+    if ( wia->sub_chunks <= 1 )
+	return write_data(sf,0,data_ptr,data_size,group,0);
+
+    const u8 * data = data_ptr;
+    while ( data_size > 0 )
+    {
+	const u32 size = data_size < wia->file_chunk_size
+		       ? data_size : wia->file_chunk_size;
+	enumError err = write_data(sf,0,data,size,group++,0);
+	if (err)
+	    return err;
+	data += size;
+	data_size -= size;
+    }
+    return ERR_OK;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+static enumError write_part_chunks
+(
+    // Write the data of a partition group as RVZ chunks smaller than 2 MiB.
+    // Each chunk gets its own exception list with offsets relative to it.
+
+    struct SuperFile_t	* sf,		// destination file
+    const wia_except_list_t * except,	// the exception list of the 2 MiB
+    const u8		* data,		// decrypted data without hashes
+    u32			data_size,	// size of data
+    int			group		// index of first group
+)
+{
+    DASSERT(sf);
+    DASSERT(sf->wia);
+    DASSERT(except);
+    wia_controller_t * wia = sf->wia;
+    DASSERT( wia->sub_chunks > 1 && wia->chunk_groups == 1 );
+
+    const u32 chunk_sectors   = wia->file_chunk_size / WII_SECTOR_SIZE;
+    const u32 chunk_data_size = chunk_sectors * WII_SECTOR_DATA_SIZE;
+    const u32 chunk_hash_size = chunk_sectors * WII_SECTOR_HASH_SIZE;
+
+    const u32 n_except = ntohs(except->n_exceptions);
+    const u32 list_size = sizeof(wia_except_list_t)
+			+ n_except * sizeof(wia_exception_t) + 4;
+    wia_except_list_t * list
+	= (wia_except_list_t*)need_buf(&wia->rvz_buf,&wia->rvz_buf_size,list_size);
+
+    u32 hash_off;
+    for ( hash_off = 0; data_size > 0; hash_off += chunk_hash_size, group++ )
+    {
+	const wia_exception_t * src = except->exception;
+	const wia_exception_t * end = src + n_except;
+	wia_exception_t * dest = list->exception;
+	for ( ; src < end; src++ )
+	{
+	    const u32 off = ntohs(src->offset);
+	    if ( off >= hash_off && off < hash_off + chunk_hash_size )
+	    {
+		dest->offset = htons( off - hash_off );
+		memcpy(dest->hash,src->hash,sizeof(dest->hash));
+		dest++;
+	    }
+	}
+	list->n_exceptions = htons( dest - list->exception );
+	memset(dest,0,4); // no garbage data behind the list
+
+	const u32 size = data_size < chunk_data_size ? data_size : chunk_data_size;
+	enumError err = write_data(sf,list,data,size,group,0);
+	if (err)
+	    return err;
+	data += size;
+	data_size -= size;
+    }
     return ERR_OK;
 }
 
@@ -1748,9 +2485,12 @@ static enumError write_part_data
 
     //----- write data
 
-    return write_data( sf, (wia_except_list_t*)tempbuf, wia->gdata,
-			wia->gdata_used / WII_SECTOR_SIZE * WII_SECTOR_DATA_SIZE,
-			wia->gdata_group, 0 );
+    const u32 data_size = wia->gdata_used / WII_SECTOR_SIZE * WII_SECTOR_DATA_SIZE;
+    return wia->sub_chunks > 1
+	? write_part_chunks( sf, (wia_except_list_t*)tempbuf, wia->gdata,
+				data_size, wia->gdata_group )
+	: write_data( sf, (wia_except_list_t*)tempbuf, wia->gdata,
+				data_size, wia->gdata_group, 0 );
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1770,7 +2510,7 @@ static enumError write_cached_gdata
     {
 	if ( wia->gdata_part < 0 || wia->gdata_part >= wia->disc.n_part )
 	{
-	    err = write_data(sf, 0, wia->gdata, wia->gdata_used, wia->gdata_group, 0 );
+	    err = write_raw_data(sf,wia->gdata,wia->gdata_used,wia->gdata_group);
 	}
 	else
 	{
@@ -1904,7 +2644,8 @@ enumError WriteWIA
 		    const int base_sector = item->offset / WII_SECTOR_SIZE;
 		    const int sector      = overlap1 / WII_SECTOR_SIZE - base_sector;
 		    const int base_group  = sector / wia->chunk_sectors;
-		    const int group       = base_group + ntohl(rdata->group_index);
+		    const int group       = base_group * wia->sub_chunks
+					  + ntohl(rdata->group_index);
 
 		    u64 base_off = base_sector * (u64)WII_SECTOR_SIZE
 				 + base_group  * (u64)wia->chunk_size;
@@ -1916,7 +2657,7 @@ enumError WriteWIA
 			    base_sector, sector,
 			    base_group, group, wia->group_used,
 			    base_off, end_off, end );
-		    DASSERT( base_group < ntohl(rdata->n_groups) );
+		    DASSERT( base_group * wia->sub_chunks < ntohl(rdata->n_groups) );
 		    DASSERT( group >= 0 && group < wia->group_used );
 
 		    if ( group != wia->gdata_group )
@@ -1962,7 +2703,7 @@ enumError WriteWIA
 		    if ( end_off > end )
 			 end_off = end;
 
-		    const int group = base_group + pd->group_index;
+		    const int group = base_group * wia->sub_chunks + pd->group_index;
 
 		    if ( group != wia->gdata_group || item->index != wia->gdata_part )
 		    {
@@ -1971,7 +2712,8 @@ enumError WriteWIA
 				group - pd->group_index, pd->n_groups, group,
 				base_off, wia->gdata_used );
 			DASSERT( group >= 0 && group < wia->group_used );
-			DASSERT( base_group >= 0 && base_group < pd->n_groups );
+			DASSERT( base_group >= 0
+				&& base_group * wia->sub_chunks < pd->n_groups );
 
 			enumError err = write_cached_gdata(sf,item->index);
 			if (err)
@@ -2124,7 +2866,8 @@ static wia_raw_data_t * need_raw_data
 	const u32 sect1  = data_offset / WII_SECTOR_SIZE;
 	const u32 sect2	 = ( data_offset + data_size + WII_SECTOR_SIZE - 1 ) / WII_SECTOR_SIZE;
 	const u32 n_sect = sect2 - sect1;
-	const u32 n_grp  = ( n_sect + wia->chunk_sectors - 1 ) / wia->chunk_sectors;
+	const u32 chunk_sectors = wia->file_chunk_size / WII_SECTOR_SIZE;
+	const u32 n_grp  = ( n_sect + chunk_sectors - 1 ) / chunk_sectors;
 
 	rdata->raw_data_off	= hton64(data_offset);
 	rdata->raw_data_size	= hton64(data_size);
@@ -2239,16 +2982,17 @@ static enumError FinishSetupWriteWIA
     //----- logging
 
     if ( verbose > 1 )
-	printf("  Compression mode: %s (method %s, level %u, chunk size %u MiB, mem ~%u MiB)\n",
+	printf("  Compression mode: %s (method %s, level %u, chunk size %s, mem ~%u MiB)\n",
 		wd_print_compression(0,0,disc->compression,
 				disc->compr_level,disc->chunk_size,2),
 		wd_get_compression_name(disc->compression,"?"),
-		disc->compr_level, disc->chunk_size / MiB,
+		disc->compr_level,
+		wd_print_size_1024(0,0,disc->chunk_size,false),
 		( wia->memory_usage + MiB/2 ) / MiB );
 
     if ( logging > 0 )
     {
-	printf("\nWIA memory map:\n\n");
+	printf("\n%s memory map:\n\n", wia->is_rvz ? "RVZ" : "WIA" );
 	wd_print_memmap(stdout,3,&wia->memmap);
 	putchar('\n');
     }
@@ -2262,7 +3006,8 @@ static enumError FinishSetupWriteWIA
     sf->progress_add_total += wia->write_data_off + sizeof(wia_part_t) * disc->n_part;
 
     wia->is_valid = true;
-    SetupIOD(sf,OFT_WIA,OFT_WIA);
+    const enumOFT oft = wia->is_rvz ? OFT_RVZ : OFT_WIA;
+    SetupIOD(sf,oft,oft);
 
     //----- preallocate disc space
 
@@ -2299,11 +3044,8 @@ static void setup_dynamic_mem
 	DASSERT(wia);
 	item->index = wia->raw_data_used;
 
-     #if HAVE_ASSERT
-	wia_raw_data_t * rdata = need_raw_data(wia,0x20,item->offset,item->size,0);
-	ASSERT(rdata);
-	ASSERT( ntohl(rdata->n_groups) == 1 ); // [[2do]] really needed?
-     #endif
+	// 'n_groups' is 1 for WIA; small RVZ chunks need more groups
+	need_raw_data(wia,0x20,item->offset,item->size,0);
     }
 }
 
@@ -2334,19 +3076,64 @@ enumError SetupWriteWIA
     wia_controller_t * wia = CALLOC(1,sizeof(*wia));
     sf->wia = wia;
     wia->is_writing = true;
+    wia->is_rvz = sf->iod.oft == OFT_RVZ;
     wia->gdata_group = wia->gdata_part = -1;  // reset gdata
 
-    AllocBufferWIA(wia, opt_compr_chunk_size
-			? opt_compr_chunk_size : opt_chunk_size, true, false );
+    // WIA: The chunk size is a multiple of 2 MiB.
+    // RVZ: Also a power of 2 between 32 KiB and 1 MiB. The default is
+    //      128 KiB like Dolphin, because small chunks are loaded faster.
+
+    u32 chunk_size = opt_compr_chunk_size ? opt_compr_chunk_size : opt_chunk_size;
+    if ( wia->is_rvz && chunk_size <= 1 )
+	chunk_size = RVZ_DEF_CHUNK_SIZE;
+
+    // Dolphin (seen with v2503) reads RVZ and WIA files with chunks larger
+    // than 2 MiB wrong: Even its own files differ after a round trip. So
+    // never write such a RVZ. 2 MiB is also the maximum that Dolphin offers.
+
+    if ( wia->is_rvz && chunk_size > RVZ_MAX_CHUNK_SIZE )
+	chunk_size = RVZ_MAX_CHUNK_SIZE;
+
+    if ( wia->is_rvz && chunk_size < WIA_BASE_CHUNK_SIZE )
+    {
+	u32 pow2 = RVZ_MIN_CHUNK_SIZE;
+	while ( 2*pow2 <= chunk_size )
+	    pow2 *= 2;
+	AllocBufferRVZ(wia,pow2);
+    }
+    else
+	AllocBufferWIA(wia,chunk_size,true,false);
+
+
+    //----- select compression method
+
+    wd_compression_t compr_method = opt_compr_method;
+    if (wia->is_rvz)
+    {
+     #ifdef HAVE_ZSTD
+	if (!opt_compr_set)
+	    compr_method = WD_COMPR_ZSTD;
+     #endif
+	if ( compr_method == WD_COMPR_PURGE )
+	    return ERROR0(ERR_SEMANTIC,
+		"RVZ doesn't support the compression method PURGE: %s\n",
+		sf->f.fname );
+    }
+    else if ( compr_method == WD_COMPR_ZSTD )
+	return ERROR0(ERR_SEMANTIC,
+		"WIA doesn't support the compression method ZSTD,"
+		" use RVZ (option --rvz) instead: %s\n",
+		sf->f.fname );
 
 
     //----- setup file header
 
     wia_file_head_t *fhead = &wia->fhead;
-    memcpy(fhead->magic,WIA_MAGIC,sizeof(fhead->magic));
+    memcpy(fhead->magic, wia->is_rvz ? RVZ_MAGIC : WIA_MAGIC, sizeof(fhead->magic) );
     fhead->magic[3]++; // magic is invalid now
-    fhead->version		= WIA_VERSION;
-    fhead->version_compatible	= WIA_VERSION_COMPATIBLE;
+    fhead->version		= wia->is_rvz ? RVZ_VERSION : WIA_VERSION;
+    fhead->version_compatible	= wia->is_rvz ? RVZ_VERSION_COMPATIBLE
+					      : WIA_VERSION_COMPATIBLE;
     fhead->iso_file_size	= src_file_size ? src_file_size
 					: sf->src ? sf->src->file_size : 0;
 
@@ -2354,15 +3141,26 @@ enumError SetupWriteWIA
 
     wia_disc_t *disc = &wia->disc;
     disc->disc_type	= WD_DT_UNKNOWN;
-    disc->compression	= opt_compr_method;
-    disc->chunk_size	= wia->chunk_size;
+    disc->compression	= compr_method;
+    disc->chunk_size	= wia->file_chunk_size;
 
-    switch(opt_compr_method)
+    switch(compr_method)
     {
 	case WD_COMPR__N:
 	case WD_COMPR_NONE:
 	case WD_COMPR_PURGE:
 	    // nothing to do
+	    break;
+
+	case WD_COMPR_ZSTD:
+	 #ifndef HAVE_ZSTD
+	    return ERROR0(ERR_NOT_IMPLEMENTED,
+			"No ZSTD support for this build! Sorry!\n");
+	 #else
+	    disc->compr_level = opt_compr_level >= 1 && opt_compr_level <= 9
+				? opt_compr_level : RVZ_DEF_ZSTD_LEVEL;
+	    wia->memory_usage += 2 * wia->chunk_size; // only a rough estimation
+	 #endif
 	    break;
 
 	case WD_COMPR_BZIP2:
@@ -2463,6 +3261,7 @@ enumError SetupWriteWIA
 
     wia_part_t * part = CALLOC(disc->n_part,sizeof(wia_part_t));
     wia->part = part;
+    const u32 file_chunk_sectors = wia->file_chunk_size / WII_SECTOR_SIZE;
 
     for ( ip = 0; ip < wdisc->n_part; ip++, part++ )
     {
@@ -2474,8 +3273,8 @@ enumError SetupWriteWIA
 	if ( pd->first_sector < WII_PART_OFF / WII_SECTOR_SIZE )
 	     pd->first_sector = WII_PART_OFF / WII_SECTOR_SIZE;
 	pd->n_sectors		= wpart->end_mgr_sector - pd->first_sector;
-	pd->n_groups		= ( pd->n_sectors + wia->chunk_sectors - 1 )
-				/ wia->chunk_sectors;
+	pd->n_groups		= ( pd->n_sectors + file_chunk_sectors - 1 )
+				/ file_chunk_sectors;
 	pd->group_index		= wia->group_used;
 	wia->group_used		+= pd->n_groups;
 
@@ -2483,8 +3282,8 @@ enumError SetupWriteWIA
 	pd++;
 	pd->first_sector	= wpart->end_mgr_sector;
 	pd->n_sectors		= wpart->end_sector - pd->first_sector;
-	pd->n_groups		= ( pd->n_sectors + wia->chunk_sectors - 1 )
-				/ wia->chunk_sectors;
+	pd->n_groups		= ( pd->n_sectors + file_chunk_sectors - 1 )
+				/ file_chunk_sectors;
 	pd->group_index		= wia->group_used;
 	wia->group_used		+= pd->n_groups;
 
@@ -2538,9 +3337,8 @@ enumError TermWriteWIA
 	{
 	    DASSERT( it->index < wia->raw_data_used );
 	    wia_raw_data_t * rdata = wia->raw_data + it->index;
-	    ASSERT( ntohl(rdata->n_groups) == 1 );
 	    DASSERT( ntohl(rdata->group_index) < wia->group_used );
-	    err = write_data(sf, 0, it->data,it->size, ntohl(rdata->group_index), 0 );
+	    err = write_raw_data(sf,it->data,it->size,ntohl(rdata->group_index));
 	    if (err)
 		return err;
 	}
@@ -2573,8 +3371,26 @@ enumError TermWriteWIA
 	DASSERT(wia->group);
 	disc->n_groups	= wia->group_used;
 	disc->group_off	= wia->write_data_off;
-	const u32 group_len	= wia->group_used * sizeof(wia_group_t);
-	err = write_data( sf, 0, wia->group, group_len, -1, &disc->group_size );
+	if (wia->is_rvz)
+	{
+	    // RVZ packing isn't used => 'rvz_packed_size' is always 0
+
+	    const u32 rvz_len = wia->group_used * sizeof(rvz_group_t);
+	    rvz_group_t * rvz_group = CALLOC(1,rvz_len);
+	    u32 i;
+	    for ( i = 0; i < wia->group_used; i++ )
+	    {
+		rvz_group[i].data_off4 = wia->group[i].data_off4;
+		rvz_group[i].data_size = wia->group[i].data_size;
+	    }
+	    err = write_data( sf, 0, rvz_group, rvz_len, -1, &disc->group_size );
+	    FREE(rvz_group);
+	}
+	else
+	{
+	    const u32 group_len = wia->group_used * sizeof(wia_group_t);
+	    err = write_data( sf, 0, wia->group, group_len, -1, &disc->group_size );
+	}
 	PRINT("** GROUP TABLE: n=%d, off=%llx, size=%x\n",
 			disc->n_groups, disc->group_off, disc->group_size );
 	if (err)
@@ -2604,9 +3420,10 @@ enumError TermWriteWIA
     //----- calc file header
 
     wia_file_head_t *fhead	= &wia->fhead;
-    memcpy(fhead->magic,WIA_MAGIC,sizeof(fhead->magic));
-    fhead->version		= WIA_VERSION;
-    fhead->version_compatible	= WIA_VERSION_COMPATIBLE;
+    memcpy(fhead->magic, wia->is_rvz ? RVZ_MAGIC : WIA_MAGIC, sizeof(fhead->magic) );
+    fhead->version		= wia->is_rvz ? RVZ_VERSION : WIA_VERSION;
+    fhead->version_compatible	= wia->is_rvz ? RVZ_VERSION_COMPATIBLE
+					      : WIA_VERSION_COMPATIBLE;
     fhead->disc_size		= sizeof(wia_disc_t);
     fhead->wia_file_size	= sf->f.max_off;
 

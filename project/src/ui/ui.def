@@ -940,6 +940,13 @@
 	" parameter is a compression mode and {--wia=mode} is a shortcut for" \
 	" {--wia --compression mode}." )
 
+#:def_opt( "RVZ", "rvz", "CO", \
+	"[=compr]", \
+	"Set image output file type to RVZ (Dolphins compressed disc image)." \
+	" The optional parameter is a compression mode and {--rvz=mode} is a" \
+	" shortcut for {--rvz --compression mode}. The default is @ZSTD@;" \
+	" @PURGE@ is not possible." )
+
 #:def_opt( "GCZ", "G|gcz", "C", \
 	"", \
 	"Set image output file type to GCZ (Dolphins GameCube Zip)." )
@@ -3448,6 +3455,10 @@
 	"", \
 	"" )
 
+#:def_cmd_opt( "DIFF", "RVZ", \
+	"", \
+	"" )
+
 #:def_cmd_opt( "DIFF", "GCZ", \
 	"", \
 	"" )
@@ -3685,6 +3696,10 @@
 	"" )
 
 #:def_cmd_opt( "FDIFF", "WIA", \
+	"", \
+	"" )
+
+#:def_cmd_opt( "FDIFF", "RVZ", \
 	"", \
 	"" )
 
@@ -4342,6 +4357,10 @@
 	"", \
 	"" )
 
+#:def_cmd_opt( "COPY", "RVZ", \
+	"", \
+	"" )
+
 #:def_cmd_opt( "COPY", "GCZ", \
 	"", \
 	"" )
@@ -4647,6 +4666,10 @@
 	"" )
 
 #:def_cmd_opt( "CONVERT", "WIA", \
+	"", \
+	"" )
+
+#:def_cmd_opt( "CONVERT", "RVZ", \
 	"", \
 	"" )
 
@@ -6709,6 +6732,13 @@
 	"Set image output file type to WIA (Wii ISO Archive). The optional" \
 	" parameter is a compression mode and {--wia=mode} is a shortcut for" \
 	" {--wia --compression mode}." )
+
+#:def_opt( "RVZ", "rvz", "CO", \
+	"[=compr]", \
+	"Set image output file type to RVZ (Dolphins compressed disc image)." \
+	" The optional parameter is a compression mode and {--rvz=mode} is a" \
+	" shortcut for {--rvz --compression mode}. The default is @ZSTD@;" \
+	" @PURGE@ is not possible." )
 
 #:def_opt( "GCZ", "gcz", "C", \
 	"", \
@@ -9609,6 +9639,10 @@
 	"" )
 
 #:def_cmd_opt( "EXTRACT", "WIA", \
+	"", \
+	"" )
+
+#:def_cmd_opt( "EXTRACT", "RVZ", \
 	"", \
 	"" )
 

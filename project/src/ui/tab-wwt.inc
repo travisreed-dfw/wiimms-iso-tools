@@ -735,6 +735,9 @@
   { T_OPT_CO,	"WIA",		"wia",
 		0, 0 /* copy of wit */ },
 
+  { T_OPT_CO,	"RVZ",		"rvz",
+		0, 0 /* copy of wit */ },
+
   { T_OPT_C,	"GCZ",		"gcz",
 		0, 0 /* copy of wit */ },
 
@@ -948,6 +951,7 @@
 
   { T_COPY_GRP,	"OUTMODE_EDIT",	0,0,0 },
   { T_COPT,	"WIA",		0,0,0 },
+  { T_COPT,	"RVZ",		0,0,0 },
   { T_COPT,	"GCZ",		0,0,0 },
   { T_COPT,	"GCZ_ZIP",	0,0,0 },
   { T_COPT,	"GCZ_BLOCK",	0,0,0 },

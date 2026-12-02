@@ -1142,6 +1142,11 @@ const OFT_info_t oft_info[OFT__N+1] =
 	IOM_IS_COMPRESSED,
 	"GCZ", "--gcz", ".gcz", 0, "Dolphins GameCube Zip" },
 
+    { OFT_RVZ,
+	OFT_A_READ|OFT_A_CREATE|OFT_A_COMPR,
+	IOM_IS_COMPRESSED,
+	"RVZ", "--rvz", ".rvz", 0, "Dolphins compressed disc image" },
+
     { OFT_FST,
 	OFT_A_READ|OFT_A_CREATE|OFT_A_FST|OFT_A_DEST_EDIT,
 	IOM__IS_DEFAULT,
@@ -1165,6 +1170,7 @@ const KeywordTab_t ImageTypeTab[] =
     { OFT_WBFS,		"WBFS",	0,		0 },
     { OFT_WIA,		"WIA",	0,		0 },
     { OFT_GCZ,		"GCZ",	"DOLPHIN",	0 },
+    { OFT_RVZ,		"RVZ",	0,		0 },
     { OFT_FST,		"FST",	0,		1 },
     { 0,0,0,0 }
 };
@@ -1190,6 +1196,9 @@ enumOFT CalcOFT ( enumOFT force, ccp fname_dest, ccp fname_src, enumOFT def )
 
 	    if ( !strcasecmp(fname+len-4,".gcz") )
 		return OFT_GCZ;
+
+	    if ( !strcasecmp(fname+len-4,".rvz") )
+		return OFT_RVZ;
 
 	    if ( !strcasecmp(fname+len-4,".iso") )
 		return OFT_PLAIN;

@@ -137,6 +137,7 @@ typedef enum enumOptions
 	OPT_CISO,
 	OPT_WBFS,
 	OPT_WIA,
+	OPT_RVZ,
 	OPT_GCZ,
 	OPT_FST,
 	OPT_FILES,
@@ -163,7 +164,7 @@ typedef enum enumOptions
 	OPT_FILE_LIMIT,
 	OPT_PATCH_FILE,
 
-	OPT__N_SPECIFIC, // == 107
+	OPT__N_SPECIFIC, // == 108
 
 	//----- global options -----
 
@@ -208,7 +209,7 @@ typedef enum enumOptions
 	OPT_AVAR,
 	OPT_CASE,
 
-	OPT__N_TOTAL // == 147
+	OPT__N_TOTAL // == 148
 
 } enumOptions;
 
@@ -304,6 +305,7 @@ typedef enum enumOptions
 //	OB_CISO			= 1llu << OPT_CISO,
 //	OB_WBFS			= 1llu << OPT_WBFS,
 //	OB_WIA			= 1llu << OPT_WIA,
+//	OB_RVZ			= 1llu << OPT_RVZ,
 //	OB_GCZ			= 1llu << OPT_GCZ,
 //	OB_FST			= 1llu << OPT_FST,
 //	OB_FILES		= 1llu << OPT_FILES,
@@ -379,6 +381,7 @@ typedef enum enumOptions
 //
 //	OB_GRP_OUTMODE		= OB_GRP_OUTMODE_EDIT
 //				| OB_WIA
+//				| OB_RVZ
 //				| OB_GCZ,
 //
 //	OB_GRP_OUTMODE_FST	= OB_GRP_OUTMODE
@@ -911,6 +914,7 @@ typedef enum enumGetOpt
 	GO_WDF2,
 	GO_ALIGN_WDF,
 	GO_WIA,
+	GO_RVZ,
 	GO_GCZ_ZIP,
 	GO_GCZ_BLOCK,
 	GO_FST,

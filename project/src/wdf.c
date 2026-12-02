@@ -1348,7 +1348,7 @@ enumError CheckOptions ( int argc, char ** argv )
 	case GO_ALIGN_WDF:	err += ScanOptAlignWDF(optarg,0); break;
 
 	case GO_WIA:		file_mode = FMODE_WIA;
-					err += ScanOptCompression(false,optarg);
+					err += ScanOptCompression(OFT_UNKNOWN,optarg);
 					break;
 	case GO_CISO:		file_mode = FMODE_CISO; break;
 	case GO_WBI:		file_mode = FMODE_WBI; break;
@@ -1369,7 +1369,7 @@ enumError CheckOptions ( int argc, char ** argv )
 	case GO_CHUNK_MODE:	err += ScanChunkMode(optarg); break;
 	case GO_CHUNK_SIZE:	err += ScanChunkSize(optarg); break;
 	case GO_MAX_CHUNKS:	err += ScanMaxChunks(optarg); break;
-	case GO_COMPRESSION:	err += ScanOptCompression(false,optarg); break;
+	case GO_COMPRESSION:	err += ScanOptCompression(OFT_UNKNOWN,optarg); break;
 	case GO_MEM:		err += ScanOptMem(optarg,true); break;
 
 	case GO_TEST:		testmode++; break;

@@ -355,6 +355,7 @@ enumOFT SetupIOD ( SuperFile_t * sf, enumOFT force, enumOFT def )
 	    break;
 
 	case OFT_WIA:
+	case OFT_RVZ:
 	    sf->iod.read_func		= ReadWIA;
 	    sf->iod.data_block_func	= DataBlockWIA;
 	    sf->iod.file_map_func	= 0;			// not supported
@@ -460,7 +461,7 @@ enumError SetupReadSF ( SuperFile_t * sf )
     if ( sf->f.ftype & FT_M_WDF )
 	return SetupReadWDF(sf);
 
-    if ( sf->f.ftype & FT_A_WIA )
+    if ( sf->f.ftype & (FT_A_WIA|FT_A_RVZ) )
 	return SetupReadWIA(sf);
 
     if ( sf->f.ftype & FT_A_CISO )
@@ -705,6 +706,7 @@ enumError SetupWriteSF
 	    return SetupWriteWDF(sf);
 
 	case OFT_WIA:
+	case OFT_RVZ:
 	    return SetupWriteWIA(sf,0);
 
 	case OFT_GCZ:
@@ -1592,7 +1594,8 @@ enumError ReadSwitchSF
     {
 	case OFT_WDF1:
 	case OFT_WDF2:	return ReadWDF(sf,off,buf,count);
-	case OFT_WIA:	return ReadWIA(sf,off,buf,count);
+	case OFT_WIA:
+	case OFT_RVZ:	return ReadWIA(sf,off,buf,count);
 	case OFT_GCZ:	return ReadGCZ(sf,off,buf,count);
 	case OFT_CISO:	return ReadCISO(sf,off,buf,count);
 	case OFT_WBFS:	return ReadWBFS(sf,off,buf,count);
@@ -1613,7 +1616,8 @@ enumError WriteSwitchSF
 	case OFT_PLAIN:	return WriteISO(sf,off,buf,count);
 	case OFT_WDF1:
 	case OFT_WDF2:	return WriteWDF(sf,off,buf,count);
-	case OFT_WIA:	return WriteWIA(sf,off,buf,count);
+	case OFT_WIA:
+	case OFT_RVZ:	return WriteWIA(sf,off,buf,count);
 	case OFT_GCZ:	return WriteGCZ(sf,off,buf,count);
 	case OFT_CISO:	return WriteCISO(sf,off,buf,count);
 	case OFT_WBFS:	return WriteWBFS(sf,off,buf,count);
@@ -1633,7 +1637,8 @@ enumError WriteSparseSwitchSF
 	case OFT_PLAIN:	return WriteSparseISO(sf,off,buf,count);
 	case OFT_WDF1:
 	case OFT_WDF2:	return WriteSparseWDF(sf,off,buf,count);
-	case OFT_WIA:	return WriteSparseWIA(sf,off,buf,count);
+	case OFT_WIA:
+	case OFT_RVZ:	return WriteSparseWIA(sf,off,buf,count);
 	case OFT_GCZ:	return WriteGCZ(sf,off,buf,count);
 	case OFT_CISO:	return WriteSparseCISO(sf,off,buf,count);
 	case OFT_WBFS:	return WriteWBFS(sf,off,buf,count); // no sparse support
@@ -1652,7 +1657,8 @@ enumError WriteZeroSwitchSF ( SuperFile_t * sf, off_t off, size_t count )
 	case OFT_PLAIN:	return WriteZeroISO(sf,off,count);
 	case OFT_WDF1:
 	case OFT_WDF2:	return WriteZeroWDF(sf,off,count);
-	case OFT_WIA:	return WriteZeroWIA(sf,off,count);
+	case OFT_WIA:
+	case OFT_RVZ:	return WriteZeroWIA(sf,off,count);
 	case OFT_GCZ:	return WriteZeroGCZ(sf,off,count);
 	case OFT_CISO:	return WriteZeroCISO(sf,off,count);
 	case OFT_WBFS:	return WriteZeroWBFS(sf,off,count);
@@ -1776,6 +1782,7 @@ enumError SetSizeSF ( SuperFile_t * sf, off_t off )
 	case OFT_WDF1:
 	case OFT_WDF2:
 	case OFT_WIA:
+	case OFT_RVZ:
 	case OFT_GCZ:
 	case OFT_CISO:
 	case OFT_WBFS:	return ERR_OK;
@@ -2602,9 +2609,11 @@ enumFileType AnalyzeFT ( WFile_t * f )
 	SetPatchFileID(f,id6,6);
 	PRINT("WIA found, dt=%d, id=%s,%s: %s\n",
 		disc_type, f->id6_src, f->id6_dest, f->fname );
+	const enumFileType ft_wia
+		= memcmp(buf1,RVZ_MAGIC,RVZ_MAGIC_SIZE) ? FT_A_WIA : FT_A_RVZ;
 	ft |= disc_type == WD_DT_GAMECUBE
-		? FT_ID_GC_ISO  | FT_A_ISO | FT_A_GC_ISO  | FT_A_WIA
-		: FT_ID_WII_ISO | FT_A_ISO | FT_A_WII_ISO | FT_A_WIA;
+		? FT_ID_GC_ISO  | FT_A_ISO | FT_A_GC_ISO  | ft_wia
+		: FT_ID_WII_ISO | FT_A_ISO | FT_A_WII_ISO | ft_wia;
     }
     else
     {
@@ -3058,6 +3067,10 @@ enumError XPrintErrorFT ( XPARM WFile_t * f, enumFileType err_mask )
 	stat = PrintError( XERROR0, ERR_WRONG_FILE_TYPE,
 		"WIA expected: %s\n", f->fname );
 
+    else if ( nand_mask & FT_A_RVZ )
+	stat = PrintError( XERROR0, ERR_WRONG_FILE_TYPE,
+		"RVZ expected: %s\n", f->fname );
+
     else if ( nand_mask & FT_A_CISO )
 	stat = PrintError( XERROR0, ERR_WRONG_FILE_TYPE,
 		"CISO expected: %s\n", f->fname );
@@ -3108,6 +3121,7 @@ ccp GetNameFT ( enumFileType ftype, int ignore )
 	    return ftype & FT_A_WDF1     ? "WDF1/GC"
 		 : ftype & FT_A_WDF2     ? "WDF2/GC"
 		 : ftype & FT_A_WIA      ? "WIA/GC"
+		 : ftype & FT_A_RVZ      ? "RVZ/GC"
 		 : ftype & FT_A_CISO     ? "CISO/GC"
 		 : ftype & FT_A_GCZ      ? "GCZ/GC"
 		 : ftype & FT_A_NKIT_ISO ? "NK-I/GC"
@@ -3118,6 +3132,7 @@ ccp GetNameFT ( enumFileType ftype, int ignore )
 	    return ftype & FT_A_WDF1     ? "WDF1/WII"
 		 : ftype & FT_A_WDF2     ? "WDF2/WII"
 		 : ftype & FT_A_WIA      ? "WIA/WII"
+		 : ftype & FT_A_RVZ      ? "RVZ/WII"
 		 : ftype & FT_A_CISO     ? "CISO/WII"
 		 : ftype & FT_A_GCZ      ? "GCZ/WII"
 		 : ftype & FT_A_NKIT_ISO ? "NK-I/WII"
@@ -3157,6 +3172,7 @@ ccp GetNameFT ( enumFileType ftype, int ignore )
 		: ftype & FT_A_WDF1     ? "WDF1/*"
 		: ftype & FT_A_WDF2     ? "WDF2/*"
 		: ftype & FT_A_WIA      ? "WIA/*"
+		: ftype & FT_A_RVZ      ? "RVZ/*"
 		: ftype & FT_A_CISO     ? "CISO/*"
 		: ftype & FT_A_GCZ      ? "GCZ/*"
 		: ftype & FT_A_NKIT_ISO ? "NK-I/*"
@@ -3185,6 +3201,9 @@ enumOFT FileType2OFT ( enumFileType ftype )
 
     if ( ftype & FT_A_WIA )
 	return OFT_WIA;
+
+    if ( ftype & FT_A_RVZ )
+	return OFT_RVZ;
 
     if ( ftype & (FT_A_GCZ|FT_A_NKIT_GCZ) )
 	return OFT_GCZ;
@@ -3564,7 +3583,8 @@ enumError CopySF ( SuperFile_t * in, SuperFile_t * out )
     {
 	case OFT_WDF1:
 	case OFT_WDF2:	return CopyWDF(in,out);
-	case OFT_WIA:	return CopyWIA(in,out);
+	case OFT_WIA:
+	case OFT_RVZ:	return CopyWIA(in,out);
 	case OFT_WBFS:	return CopyWBFSDisc(in,out);
 	default:	return CopyRaw(in,out);
     }

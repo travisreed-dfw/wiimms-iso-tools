@@ -64,6 +64,33 @@ then
     defines="$defines -DHAVE_ZLIB=1"
 fi
 
+# zstd is needed for the usual compression of RVZ images
+have_zstd=0
+zstd_cflags=
+zstd_libs=-lzstd
+if [[ $NO_ZSTD != 1 ]]
+then
+    if echo '#include <zstd.h>' | $CC -E - >/dev/null 2>&1
+    then
+	have_zstd=1
+    elif [[ $(uname -s) = Darwin ]] \
+	&& zstd_dir="$(brew --prefix zstd 2>/dev/null)" \
+	&& [[ -r $zstd_dir/include/zstd.h ]]
+    then
+	# Homebrew isn't in the default search path of the compiler. Prefer
+	# the static library, so that the tools don't depend on Homebrew.
+	have_zstd=1
+	zstd_cflags="-I$zstd_dir/include"
+	if [[ -r $zstd_dir/lib/libzstd.a ]]
+	then
+	    zstd_libs="$zstd_dir/lib/libzstd.a"
+	else
+	    zstd_libs="-L$zstd_dir/lib -lzstd"
+	fi
+    fi
+    ((have_zstd)) && defines="$defines -DHAVE_ZSTD=1"
+fi
+
 if [[ $M32 = 1 ]]
 then
     force_m32=1
@@ -151,6 +178,9 @@ cat <<- __EOT__ >> Makefile.setup
 	FORCE_M32	:= $force_m32
 	HAVE_FUSE	:= $have_fuse
 	HAVE_ZLIB	:= $have_zlib
+	HAVE_ZSTD	:= $have_zstd
+	ZSTD_CFLAGS	:= $zstd_cflags
+	ZSTD_LIBS	:= $zstd_libs
 	HAVE_MD5	:= $have_md5
 	HAVE_SHA	:= $have_sha
 	STATIC		:= $STATIC

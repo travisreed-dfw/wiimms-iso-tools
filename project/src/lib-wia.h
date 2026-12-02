@@ -107,6 +107,18 @@
 #define WIA_MAGIC		"WIA\1"
 #define WIA_MAGIC_SIZE		4
 
+// RVZ is Dolphin's extension of WIA. The differences to WIA are:
+//  - 'RVZ_MAGIC' and its own version numbers.
+//  - Compression method ZSTD is added and PURGE is removed.
+//  - Chunk sizes below 2 MiB are possible (power of 2, at least 32 KiB).
+//    Then each chunk of a partition has exactly one hash exception list.
+//  - The group table consists of 'rvz_group_t' instead of 'wia_group_t'.
+//  - Group data can be 'RVZ packed': Junk data is replaced by its seed.
+// See: https://github.com/dolphin-emu/dolphin/blob/master/docs/WiaAndRvz.md
+
+#define RVZ_MAGIC		"RVZ\1"
+#define RVZ_MAGIC_SIZE		4
+
 //-----------------------------------------------------
 // Format of version number: AABBCCDD = A.BB | A.BB.CC
 // If D != 0x00 && D != 0xff => append: 'beta' D
@@ -116,6 +128,26 @@
 #define WIA_VERSION_COMPATIBLE		0x00090000  // down compatible
 #define WIA_VERSION_READ_COMPATIBLE	0x00080000  // read compatible
 #define PrintVersionWIA PrintVersion
+
+#define RVZ_VERSION			0x01000000  // current writing version
+#define RVZ_VERSION_COMPATIBLE		0x00030000  // down compatible
+#define RVZ_VERSION_READ_COMPATIBLE	0x00030000  // read compatible
+
+// RVZ only: the smallest chunk size and the default for writing
+#define RVZ_MIN_CHUNK_SIZE	WII_SECTOR_SIZE
+#define RVZ_DEF_CHUNK_SIZE	0x20000
+#define RVZ_MAX_CHUNK_SIZE	WIA_BASE_CHUNK_SIZE	// only for writing
+
+// RVZ only: the default compression level for ZSTD (same as Dolphin)
+#define RVZ_DEF_ZSTD_LEVEL	5
+
+// RVZ only: flag in rvz_group_t::data_size and the junk flag of RVZ packing
+#define RVZ_COMPRESSED_FLAG	0x80000000u
+#define RVZ_JUNK_FLAG		0x80000000u
+#define RVZ_SEED_SIZE		68
+
+// Dolphin writes exceptions for the padding of the hash blocks too
+#define RVZ_MAX_EXCEPT_PER_LIST	( 52 * WII_GROUP_SECTORS )
 
 // the minimal size of holes in bytes that will be detected.
 #define WIA_MIN_HOLE_SIZE	0x400
@@ -275,6 +307,23 @@ typedef struct wia_group_t
 
 } __attribute__ ((packed)) wia_group_t;		// 0x08 = 8 = sizeof(wia_group_t)
 
+//-----------------------------------------------------------------------------
+// The group element of RVZ files. The controller stores the first 2 members
+// as 'wia_group_t' and 'rvz_packed_size' in a separate list.
+
+typedef struct rvz_group_t
+{
+    // All values are stored in network byte order (big endian)
+
+    u32			data_off4;		// 0x00: file offset/4 of data
+    u32			data_size;		// 0x04: file size of data
+						//       RVZ_COMPRESSED_FLAG is set if
+						//       the data is compressed.
+    u32			rvz_packed_size;	// 0x08: 0 or size of the RVZ packed
+						//       data (after decompression)
+
+} __attribute__ ((packed)) rvz_group_t;		// 0x0c = 12 = sizeof(rvz_group_t)
+
 //
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////			struct wia_exception_t		///////////////
@@ -367,6 +416,21 @@ typedef struct wia_controller_t
     aes_key_t		akey;		// akey of 'gdata_part'
     wd_part_sector_t	empty_sector;	// empty encrypted sector, calced with 'akey'
 
+    //----- RVZ support
+
+    bool		is_rvz;		// true: file is a RVZ, false: file is a WIA
+    u32			file_chunk_size;// chunk size of the file. 'chunk_size' is the
+					// size of 'gdata' and never below 2 MiB.
+    u32			sub_chunks;	// number of file chunks in 'gdata', >1 only
+					// for RVZ with a chunk size below 2 MiB
+    u32			* rvz_packed;	// RVZ: 'rvz_packed_size' of each group,
+					// local endian, same size as 'group'
+    u8			* rvz_buf;	// RVZ: buffer for decompressed chunks
+    u32			rvz_buf_size;	// alloced size of 'rvz_buf'
+    u8			* zstd_buf;	// ZSTD: buffer for compressed chunks
+    u32			zstd_buf_size;	// alloced size of 'zstd_buf'
+    void		* zstd_cctx;	// ZSTD: compression context if writing
+
     // for each sector of a partition group: true if data was written to it
     u8			gdata_written[WIA_MAX_CHUNK_FACTOR*WII_GROUP_SECTORS];
 
@@ -452,6 +516,19 @@ enumError SetupWriteWIA
 (
     struct SuperFile_t	* sf,		// file to setup
     u64			src_file_size	// NULL or source file size
+);
+
+//-----------------------------------------------------------------------------
+
+void CreateJunkRVZ
+(
+    // create the junk data of a disc, that RVZ stores as seed only
+
+    const u8		* seed,		// RVZ_SEED_SIZE bytes
+    u64			data_offset,	// offset of the data, relative to the start
+					// of the raw data or partition data
+    void		* dest,		// destination buffer
+    u32			size		// number of bytes to create
 );
 
 //-----------------------------------------------------------------------------

@@ -101,7 +101,7 @@ eq "file list" "./files/hello.txt" "$(wit FILES t.iso | grep hello)"
 #------------------------------------------------------------------------------
 section "conversions round-trip"
 
-for fmt in wbfs wdf wia ciso gcz
+for fmt in wbfs wdf wia rvz ciso gcz
 do
     FMT="$(upper "$fmt")"
     ok "ISO -> $FMT"		wit COPY -q t.iso "t.$fmt" "--$fmt"
@@ -144,6 +144,52 @@ do
     ok "edge ISO -> WIA $c"		wit COPY -q edge.iso "edge-$c.wia" "--wia=$c"
     ok "edge WIA $c equals ISO"	wit CMP -q edge.iso "edge-$c.wia"
 done
+
+#------------------------------------------------------------------------------
+section "RVZ (#rvz)"
+
+# RVZ recreates junk data from a seed. The generator was verified against
+# images made by Dolphin and against an independent implementation.
+eq "junk data generator" "9db90a0434b74ec05ab4ac767dd371293dd936d8" \
+			"$(wtest RVZ-JUNK 2>/dev/null | tail -1)"
+
+eq "RVZ file type"	"RVZ/WII" "$(wit FILETYPE -H t.rvz | awk '{print $1}')"
+ok "RVZ -> WBFS"		wit COPY -q t.rvz from-rvz.wbfs
+ok "WBFS equals ISO"		wit CMP -q t.iso from-rvz.wbfs
+ok "WBFS -> RVZ"		wit COPY -q from-rvz.wbfs from-wbfs.rvz
+ok "RVZ equals ISO"		wit CMP -q t.iso from-wbfs.rvz
+
+for c in none bzip2 lzma lzma2
+do
+    ok "RVZ compression $c"	wit COPY -q t.iso "c-$c.rvz" "--rvz=$c"
+    ok "RVZ $c equals ISO"	wit CMP -q t.iso "c-$c.rvz"
+done
+
+# zstd is the default, but only if the tools were built with libzstd
+if wit COPY -q t.iso c-zstd.rvz --rvz=zstd >/dev/null 2>&1
+then
+    ok "RVZ zstd equals ISO"	wit CMP -q t.iso c-zstd.rvz
+    eq "RVZ default is zstd" "00000005" "$(od -An -tx1 -j 0x4c -N4 t.rvz | tr -d ' \n')"
+else
+    echo "  (built without zstd)"
+fi
+
+# chunk size: 128 KiB by default, 32 KiB to 2 MiB possible. The edge ISO has
+# hash exceptions, which are split to the chunks if they are below 2 MiB.
+eq "RVZ default chunk size" "00020000" "$(od -An -tx1 -j 0x54 -N4 t.rvz | tr -d ' \n')"
+for size in 32K 128K 1M 2M 8M
+do
+    ok "RVZ chunk size $size"	wit COPY -q edge.iso "edge-$size.rvz" --rvz=lzma --chunk-size "$size"
+    ok "RVZ $size equals ISO"	wit CMP -q edge.iso "edge-$size.rvz"
+done
+eq "RVZ chunk size limit" "00200000" "$(od -An -tx1 -j 0x54 -N4 edge-8M.rvz | tr -d ' \n')"
+
+rejected()  # COMMAND... -> prints "rejected" if COMMAND fails
+{
+    "$@" >/dev/null 2>&1 && echo accepted || echo rejected
+}
+eq "RVZ rejects purge"	"rejected" "$(rejected wit COPY -q t.iso x.rvz --rvz=purge)"
+eq "WIA rejects zstd"	"rejected" "$(rejected wit COPY -q t.iso x.wia --wia=zstd)"
 rm -f edge.iso
 
 #------------------------------------------------------------------------------
@@ -229,7 +275,7 @@ then
 	id="$(wit ID6 "$img")"
 	section "real image $id ($(basename "$img"))"
 	ok "$id verify"			wit VERIFY -q "$img"
-	for fmt in iso wdf wia ciso wbfs
+	for fmt in iso wdf wia rvz ciso wbfs
 	do
 	    FMT="$(upper "$fmt")"
 	    ok "$id -> $FMT"		wit COPY -q "$img" "real.$fmt" "--$fmt"

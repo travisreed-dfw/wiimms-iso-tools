@@ -522,6 +522,27 @@ static void test_partline ( int argc, char ** argv )
 
 ///////////////////////////////////////////////////////////////////////////////
 
+static void test_rvz_junk ( void )
+{
+    // Print the SHA1 of junk data, as RVZ recreates it from a seed. The
+    // generator was verified against images written by Dolphin. The size
+    // covers some refreshes of the generator state (2084 bytes).
+
+    u8 seed[RVZ_SEED_SIZE], junk[0x3000];
+    int i;
+    for ( i = 0; i < sizeof(seed); i++ )
+	seed[i] = 7*i + 3;
+    CreateJunkRVZ(seed,0x1234,junk,sizeof(junk));
+
+    sha1_hash_t hash;
+    SHA1(junk,sizeof(junk),hash);
+    for ( i = 0; i < sizeof(hash); i++ )
+	printf("%02x",hash[i]);
+    putchar('\n');
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
 static void test_match_pattern ( int argc, char ** argv )
 {
     int i, j, i_end = argc, j_start = 1;
@@ -1226,6 +1247,7 @@ enum
 
     CMD_FILENAME,		// test_filename(argc,argv);
     CMD_PARTLINE,		// test_partline(argc,argv);
+    CMD_RVZ_JUNK,		// test_rvz_junk();
     CMD_MATCH_PATTERN,		// test_match_pattern(argc,argv);
     CMD_OPEN_DISC,		// test_open_disc(argc,argv);
     CMD_HEXDUMP,		// test_hexdump(argc,argv);
@@ -1249,6 +1271,7 @@ static const KeywordTab_t CommandTab[] =
 
 	{ CMD_FILENAME,		"FILENAME",	"FN",		0 },
 	{ CMD_PARTLINE,		"PARTLINE",	0,		0 },
+	{ CMD_RVZ_JUNK,		"RVZ-JUNK",	"RVZJUNK",	0 },
 	{ CMD_MATCH_PATTERN,	"MATCH",	0,		0 },
 	{ CMD_OPEN_DISC,	"OPENDISC",	"ODISC",	0 },
 	{ CMD_HEXDUMP,		"HEXDUMP",	0,		0 },
@@ -1348,6 +1371,7 @@ int main ( int argc, char ** argv )
 
 	case CMD_FILENAME:		test_filename(argc,argv); break;
 	case CMD_PARTLINE:		test_partline(argc,argv); break;
+	case CMD_RVZ_JUNK:		test_rvz_junk(); break;
 	case CMD_MATCH_PATTERN:		test_match_pattern(argc,argv); break;
 	case CMD_OPEN_DISC:		test_open_disc(argc,argv); break;
 	case CMD_HEXDUMP:		test_hexdump(argc,argv); break;

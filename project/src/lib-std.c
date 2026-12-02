@@ -1789,6 +1789,7 @@ enumError ScanHexSilent
 ///////////////////////////////////////////////////////////////////////////////
 
 wd_compression_t opt_compr_method = WD_COMPR__DEFAULT;
+bool opt_compr_set		  = false; // true: method set by an option
 int opt_compr_level		  = 0;	// 0=default, 1..9=valid
 u32 opt_compr_chunk_size	  = 0;	// 0=default
 
@@ -1816,6 +1817,7 @@ static wd_compression_t ScanCompression_helper
 	{ WD_COMPR_BZIP2,	"BZIP2",	"BZ2",	0 },
 	{ WD_COMPR_LZMA,	"LZMA",		"LZ",	0 },
 	{ WD_COMPR_LZMA2,	"LZMA2",	"LZ2",	0 },
+	{ WD_COMPR_ZSTD,	"ZSTD",		"ZSTANDARD", 0 },
 
 	{ WD_COMPR__DEFAULT,	"DEFAULT",	"D",	0 },
 	{ WD_COMPR__FAST,	"FAST",		"F",	0x300 + 10 },
@@ -2023,6 +2025,10 @@ wd_compression_t ScanCompression
 	    case WD_COMPR_LZMA2:
 		*level = CalcCompressionLevelLZMA(*level);
 		break;
+
+	    case WD_COMPR_ZSTD:
+		// 1..9 are valid levels for zstd too; 0 selects the default
+		break;
 	}
     }
 
@@ -2033,12 +2039,12 @@ wd_compression_t ScanCompression
 
 int ScanOptCompression
 (
-    bool		set_oft_wia,	// true: output_file_type := OFT_WIA
+    enumOFT		set_oft,	// not OFT_UNKNOWN: set 'output_file_type'
     ccp			arg		// argument to scan
 )
 {
-    if (set_oft_wia)
-	output_file_type = OFT_WIA;
+    if ( set_oft != OFT_UNKNOWN )
+	output_file_type = set_oft;
     if (arg)
     {
 	int new_level = 0;
@@ -2047,6 +2053,7 @@ int ScanOptCompression
 	if ( new_compr == -1 )
 	    return 1;
 	opt_compr_method	= new_compr;
+	opt_compr_set		= true;
 	opt_compr_level		= new_level;
 	opt_compr_chunk_size	= new_chunk_size;
     }

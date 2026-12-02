@@ -1176,6 +1176,13 @@
 		" The optional parameter is a compression mode and"
 		" {--wia=mode} is a shortcut for {--wia --compression mode}." },
 
+  { T_OPT_CO,	"RVZ",		"rvz",
+		"[=compr]",
+		"Set image output file type to RVZ (Dolphins compressed disc image)."
+		" The optional parameter is a compression mode and"
+		" {--rvz=mode} is a shortcut for {--rvz --compression mode}."
+		" The default is @ZSTD@; @PURGE@ is not possible." },
+
   { T_OPT_C,	"GCZ",		"G|gcz",
 		0,
 		"Set image output file type to GCZ (Dolphins GameCube Zip)." },
@@ -1522,6 +1529,7 @@
 
   { T_COPY_GRP,	"OUTMODE_EDIT",	0,0,0 },
   { T_COPT,	"WIA",		0,0,0 },
+  { T_COPT,	"RVZ",		0,0,0 },
   { T_COPT,	"GCZ",		0,0,0 },
   { T_COPT,	"GCZ_ZIP",	0,0,0 },
   { T_COPT,	"GCZ_BLOCK",	0,0,0 },

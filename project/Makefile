@@ -347,6 +347,10 @@ LDFLAGS		:= $(strip $(LDFLAGS))
 ifeq ($(HAVE_ZLIB),1)
  LIBS		+= -lz
 endif
+ifeq ($(HAVE_ZSTD),1)
+ CFLAGS		+= $(ZSTD_CFLAGS)
+ LIBS		+= $(ZSTD_LIBS)
+endif
 LIBS		+= -lm -lncurses $(XLIBS)
 
 ifeq ($(HAVE_SHA),1)
