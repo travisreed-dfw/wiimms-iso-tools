@@ -27,26 +27,6 @@
 
 
 #------------------------------------------------------------------------------
-# sudo?
-
-try_sudo=1
-if [[ $1 = --no-sudo ]]
-then
-    try_sudo=0
-    shift
-else
-    uid="$(id -u 2>/dev/null)" || try_sudo=0
-    [[ $uid = 0 ]] && try_sudo=0
-fi
-
-if ((try_sudo))
-then
-    echo "*** need root privileges to install => try sudo ***"
-    sudo "$0" --no-sudo "$@"
-    exit $?
-fi
-
-#------------------------------------------------------------------------------
 # settings
 
 SYSTEM="@@SYSTEM@@"
@@ -61,6 +41,41 @@ WDF_LINKS="@@WDF-LINKS@@"
 SHARE_FILES="@@SHARE-FILES@@"
 
 INST_FLAGS="-p"
+
+#------------------------------------------------------------------------------
+# sudo? (only if a destination isn't writable by the current user)
+
+try_sudo=1
+if [[ $1 = --no-sudo ]]
+then
+    try_sudo=0
+    shift
+else
+    uid="$(id -u 2>/dev/null)" || try_sudo=0
+    [[ $uid = 0 ]] && try_sudo=0
+fi
+
+function is_writable()	# DIR -> true if DIR or its first existing parent is writable
+{
+    local dir="$1"
+    while [[ ! -e $dir && $dir = */* && -n ${dir%/*} ]]
+    do
+	dir="${dir%/*}"
+    done
+    [[ -d $dir && -w $dir ]]
+}
+
+if ((try_sudo)) && is_writable "$BIN_PATH" && is_writable "$SHARE_PATH"
+then
+    try_sudo=0
+fi
+
+if ((try_sudo))
+then
+    echo "*** need root privileges to install => try sudo ***"
+    sudo "$0" --no-sudo "$@"
+    exit $?
+fi
 
 #------------------------------------------------------------------------------
 # make?
