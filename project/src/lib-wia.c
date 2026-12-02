@@ -2146,6 +2146,12 @@ static enumError write_data
 	ZSTD_CCtx_reset(cctx,ZSTD_reset_session_only);
 	ZSTD_CCtx_setParameter(cctx,ZSTD_c_compressionLevel,wia->disc.compr_level);
 
+	// Tell zstd the size in advance: It selects its parameters by level
+	// and size, and the ones for an unknown size compress small chunks
+	// about 3% worse. The size isn't stored, the group table has it.
+	ZSTD_CCtx_setParameter(cctx,ZSTD_c_contentSizeFlag,0);
+	ZSTD_CCtx_setPledgedSrcSize(cctx,(u64)except_size+data_size);
+
 	const u32 out_size = ZSTD_compressBound( except_size + data_size ) + 0x400;
 	ZSTD_outBuffer out
 		= { need_buf(&wia->zstd_buf,&wia->zstd_buf_size,out_size), out_size, 0 };
