@@ -39,7 +39,7 @@ upstream. This file covers how to work on the repo and past pitfalls.
 
 The version is `VERSION_NUM` in `project/Makefile`; release notes go in
 `project/templates/module/last-history.txt`. Builds print the git commit
-(`v3.06-fork.2 git 222ad4f8`), not upstream's SVN revision.
+(`v3.06-fork.3 git 222ad4f8`), not upstream's SVN revision.
 
 ## Releasing
 
