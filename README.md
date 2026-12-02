@@ -2,13 +2,15 @@
 
 [![CI](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml)
 
-Command line tools for Linux and macOS to list, verify, convert, extract, compose, patch
-and rename Wii and GameCube disc images, and to manage WBFS drives.
+Command line tools for Linux and macOS to list, verify, convert, extract,
+compose, patch and rename Wii and GameCube disc images, and to manage WBFS
+drives.
 
 This is a maintained fork of [Wiimm/wiimms-iso-tools](https://github.com/Wiimm/wiimms-iso-tools)
 by Dirk Clemens (Wiimm), whose last release was 3.05a in 2022. It merges the
-pull requests that were sent upstream, fixes open issues, and adds tests, CI
-and release builds for Linux and macOS (Apple Silicon). See [What changed](#what-changed-in-this-fork).
+pull requests that were sent upstream, fixes open issues, and adds RVZ
+support, tests, CI and release builds for Linux and macOS (Apple Silicon).
+See [What changed](#what-changed-in-this-fork).
 
 The original documentation at <https://wit.wiimm.de/> still describes all
 commands and options.
@@ -19,7 +21,7 @@ commands and options.
 |---------|---------|
 | `wit`   | Wiimms ISO Tool: list, verify, convert, extract, compose, patch and rename disc images |
 | `wwt`   | Wiimms WBFS Tool: format WBFS drives and partitions; add, extract, remove and check discs |
-| `wdf`   | Pack and unpack WDF and CISO, unpack WIA, dump all of them and GCZ (also installed as `wdf-cat` and `wdf-dump`) |
+| `wdf`   | Pack and unpack WDF and CISO, unpack WIA, dump all of them and GCZ (also installed as `wdf-cat` and `wdf-dump`); it doesn't handle RVZ |
 | `wfuse` | Mount a disc image, WBFS file or WBFS partition as a file system (needs FUSE) |
 
 Image formats:
@@ -109,7 +111,7 @@ After installing, `wit GETTITLES` downloads current game titles from
 ```sh
 wit LIST-L ~/wii                      # list all images in a directory
 wit VERIFY game.wbfs                  # check hashes and signatures
-wit COPY game.iso game.wbfs --wbfs    # convert (also --wdf, --wia, --ciso, --gcz, --iso)
+wit COPY game.iso game.wbfs --wbfs    # convert (also --wdf, --wia, --rvz, --ciso, --gcz, --iso)
 wit COPY game.iso game.wia --wia=lzma # convert with a chosen compression
 wit COPY game.wbfs game.rvz           # WBFS to RVZ for Dolphin, and back:
 wit COPY game.rvz game.wbfs
@@ -150,8 +152,9 @@ in the destination. If escapes are used, missing directories are created.
 
 `make check` runs [project/tests/run-tests.sh](project/tests/run-tests.sh).
 It builds a tiny synthetic Wii disc, so no game data is needed, and checks
-conversions to and from every format, extract and recompose, `wwt` on a WBFS
-file, and regression tests for the fixed issues.
+conversions to and from every format, the compression methods and chunk sizes
+of WIA and RVZ, extract and recompose, `wwt` on a WBFS file, and regression
+tests for the fixed issues.
 
 To also verify and round-trip your own images:
 
@@ -161,9 +164,14 @@ WIT_TEST_IMAGES=~/wii make check
 
 The images are only read. Disc images are in `.gitignore`; never commit them.
 
-CI builds with gcc and clang on x86_64 and arm64, runs the tests, does an LTO
-build with type-mismatch checks, and tests install, `GETTITLES` and uninstall.
-Pushing a `v*` tag publishes release builds.
+CI builds with gcc and clang on Linux x86_64 and arm64 and with Apple clang on
+macOS arm64, runs the tests, does an LTO build with type-mismatch checks, and
+tests install, `GETTITLES` and uninstall. Pushing a `v*` tag publishes release
+builds.
+
+The test suite checks RVZ only against `wit` itself. Compatibility with
+Dolphin was checked by hand with `dolphin-tool` v2503 in both directions;
+[AGENTS.md](AGENTS.md) describes how to repeat that.
 
 ## RVZ
 
@@ -211,15 +219,19 @@ Pull requests that were sent upstream:
 | [#38](https://github.com/Wiimm/wiimms-iso-tools/pull/38) | sort titles before loading them | alberic89 |
 
 PR #3 was already fixed in 3.05a. The Docker and CI parts of #13 and the
-macOS changes in #34 are replaced by the CI above.
+macOS changes in #34 are replaced by the CI and the macOS support of this
+fork.
 
 Issues fixed:
 
 | Issue | Fix |
 |-------|-----|
 | [#5](https://github.com/Wiimm/wiimms-iso-tools/issues/5)   | `MOVE '%X'` named games after their channel: a channel's ID4 line in the title file deleted the game's ID6 entry |
+| [#9](https://github.com/Wiimm/wiimms-iso-tools/issues/9)   | RVZ images can be read and written, see [RVZ](#rvz) |
 | [#16](https://github.com/Wiimm/wiimms-iso-tools/issues/16) | `MOVE` creates missing directories like `COPY` |
+| [#18](https://github.com/Wiimm/wiimms-iso-tools/issues/18) | native builds for macOS on Apple Silicon |
 | [#19](https://github.com/Wiimm/wiimms-iso-tools/issues/19) | builds with clang (`make CC=clang`) |
+| [#26](https://github.com/Wiimm/wiimms-iso-tools/issues/26) | `install.sh` on macOS printed `xattr` errors for other programs' files: it now touches only the tools it installs |
 | [#27](https://github.com/Wiimm/wiimms-iso-tools/issues/27) | LTO builds failed because a stale copy of `dclib-utf8` declared functions with the wrong types |
 | [#29](https://github.com/Wiimm/wiimms-iso-tools/issues/29) | `DOLPATCH` accepts `0x`-prefixed hex in Riivolution XML |
 | [#30](https://github.com/Wiimm/wiimms-iso-tools/issues/30) | new `%d` escape for the source's directory name |
@@ -230,9 +242,17 @@ Not reproducible with 3.05a and later: #12 (file dates are kept; a test covers
 it) and #28 (auto-detected WBFS drives work; its log shows the `/dev/N` bug
 fixed by #32).
 
-Not planned: composing GameCube images (#24), RVZ (#9) and NKit (#10) support,
-and macOS or Windows builds (#18, #26). The remaining open issues are questions
-or feature requests.
+Not planned: composing GameCube images (#24), NKit support (#10), Windows
+builds, and macOS builds for Intel. The remaining open issues are questions or
+feature requests.
+
+Found and fixed in this fork:
+
+- WIA images could contain a wrong byte in a partition sector that began or
+  ended with a zero byte. Images made by older versions can be checked with
+  `wit VERIFY` or `wit CMP` against their source.
+- `make PREFIX=...` was ignored by make 3.81, and `install.sh` always asked
+  for `sudo`, even for a destination the user can write to.
 
 Also: code shared between `wit` and `wwt` instead of copied, dead code
 removed, `PREFIX` support and a `make uninstall` target.
@@ -246,3 +266,7 @@ pull request and add a test with bug fixes.
 
 GPL-2.0-or-later, see [project/gpl-2.0.txt](project/gpl-2.0.txt).
 Copyright © 2009–2022 Dirk Clemens (Wiimm), plus the contributors listed above.
+
+The bundled libraries keep their own licenses: bzip2 (`project/src/libbz2`),
+the LZMA SDK (`project/src/lzma`) and Zstandard (`project/src/zstd`, BSD or
+GPL-2.0).

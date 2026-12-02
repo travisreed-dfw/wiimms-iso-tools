@@ -31,6 +31,7 @@ upstream. This file covers how to work on the repo and past pitfalls.
 |------|------|
 | `project/Makefile`, `project/setup.sh` | build; `setup.sh` probes the system and writes `Makefile.setup` |
 | `project/src/` | the tools; `lib-wia.c` is the WIA and RVZ format, `lib-sf.c` the file layer |
+| `project/src/libbz2/`, `lzma/`, `zstd/` | bundled compression libraries; don't edit them |
 | `project/dclib/` | Wiimm's general C library |
 | `project/setup/`, `project/templates/` | install scripts and docs, filled in by `make` (`@@VAR@@` placeholders) |
 | `project/tests/run-tests.sh` | test suite (`make check`); builds a synthetic disc with `make-test-disc.py`, so no game data is needed |
@@ -102,6 +103,10 @@ preinstalled, so CI uses OpenSSL; install `libssl-dev` locally to match.
   docker run --rm -v "$PWD":/w wit-dolphin /usr/games/dolphin-tool \
       convert -i /w/t.iso -o /w/t.rvz -f rvz -c zstd -b 131072 -l 5
   ```
+
+  Dolphin writes ISOs through Docker's file sharing as full files, not
+  sparse: 4.7 GB for each single layer disc. Delete them as you go; a full
+  disk also hangs Docker Desktop.
 
   Compare its decode with `wit COPY --raw` (plain `COPY` skips unused
   sectors). Use a real game from `TestWBFS files/` too: the synthetic disc
