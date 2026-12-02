@@ -51,7 +51,7 @@ Docker. This image has everything the build, tests and lint need:
 docker build -t wit-dev - <<'EOF'
 FROM debian:stable
 RUN apt-get update -qq && apt-get install -y -qq build-essential clang \
-    libfuse-dev libncurses-dev zlib1g-dev libzstd-dev libbz2-dev libssl-dev python3 xxd \
+    libfuse-dev libncurses-dev zlib1g-dev libbz2-dev libssl-dev python3 xxd \
     curl sudo git shellcheck valgrind >/dev/null && rm -rf /var/lib/apt/lists/*
 EOF
 
@@ -112,6 +112,9 @@ preinstalled, so CI uses OpenSSL; install `libssl-dev` locally to match.
 - **bzip2 reads direct from the `FILE`**, so `WFile_t::file_off` is stale
   afterwards and `SeekF()` to the same offset does nothing. RVZ groups that
   share their data triggered that; `decompress_data()` resets the position.
+- **zstd is bundled** as one generated file, `project/src/zstd/zstd.c`
+  (about 2 MB). Don't edit it; `src/zstd/README.txt` says how to regenerate
+  it from a verified release. `NO_ZSTD=1 make` builds without it.
 - `SparseHelper` is only safe for formats whose untouched areas read as
   zeros. Keep that in mind when a write function prefills a buffer.
 - clang warns about `-Waddress-of-packed-member` in `src/lib-wia.c`. Unaligned

@@ -42,7 +42,7 @@
 #include "lib-lzma.h"
 
 #ifdef HAVE_ZSTD
-  #include <zstd.h>
+  #include "zstd/zstd.h"
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////

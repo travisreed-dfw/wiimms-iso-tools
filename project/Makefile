@@ -218,9 +218,15 @@ else
   BZIP2_FLAGS	= -Wno-maybe-uninitialized
 endif
 
+# zstd is a single generated file, see src/zstd/README.txt
+ZSTD_OBJ	= src/zstd/zstd.o
+
 # lib summary
-LIB_LIST	+= libbz2 lzma
+LIB_LIST	+= libbz2 lzma zstd
 LIB_OBJECTS	+= $(LIBBZ2_OBJ) $(LZMA_OBJ)
+ifeq ($(HAVE_ZSTD),1)
+ LIB_OBJECTS	+= $(ZSTD_OBJ)
+endif
 RM_FILES	+= $(foreach l,$(LIB_LIST),src/$(l)/*.{d,o})
 
 
@@ -346,10 +352,6 @@ LDFLAGS		:= $(strip $(LDFLAGS))
 
 ifeq ($(HAVE_ZLIB),1)
  LIBS		+= -lz
-endif
-ifeq ($(HAVE_ZSTD),1)
- CFLAGS		+= $(ZSTD_CFLAGS)
- LIBS		+= $(ZSTD_LIBS)
 endif
 LIBS		+= -lm -lncurses $(XLIBS)
 
@@ -493,6 +495,10 @@ ui : gen-ui
 $(LIBBZ2_OBJ): %.o: %.c Makefile
 	@printf "$(LOGFORMAT_CC)" object "$(subst src/libbz2/,,$@)" "$(MODE) [libbz2]"
 	@$(CC) $(CFLAGS) $(DEPFLAGS) $(BZIP2_FLAGS) $(DEFINES) -c $< -o $@
+
+$(ZSTD_OBJ): %.o: %.c Makefile
+	@printf "$(LOGFORMAT_CC)" object "$(subst src/zstd/,,$@)" "$(MODE) [zstd]"
+	@$(CC) $(CFLAGS) $(DEPFLAGS) $(DEFINES) -c $< -o $@
 
 $(LZMA_OBJ): %.o: %.c Makefile
 	@printf "$(LOGFORMAT_CC)" object "$(subst src/lzma/,,$@)" "$(MODE) [lzma]"

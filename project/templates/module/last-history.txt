@@ -21,7 +21,7 @@ wit v@@VERSION@@@@REV-TEXT@@ - @@@@-@@-@@
  - New: RVZ images (Dolphin) can be read and written by all commands, for
    example »wit COPY game.wbfs game.rvz« and back. The new option --rvz
    selects the format like --wia. Reading supports all compression methods
-   (zstd needs libzstd), all chunk sizes and packed junk data. Writing
+   (zstd is bundled), all chunk sizes and packed junk data. Writing
    uses zstd.5 and 128 KiB chunks by default and doesn't pack junk data.
    Verified in both directions with Dolphin v2503.
  - Builds and runs on macOS with Apple Silicon again (without wfuse):

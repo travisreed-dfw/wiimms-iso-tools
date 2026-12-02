@@ -30,7 +30,7 @@ Image formats:
 | WBFS   | `.wbfs`   | ✓ | ✓ | single-disc WBFS files and WBFS drives |
 | WDF    | `.wdf`    | ✓ | ✓ | Wii Disc Format v1 and v2 |
 | WIA    | `.wia`    | ✓ | ✓ | compressed: none, purge, bzip2, lzma, lzma2 |
-| RVZ    | `.rvz`    | ✓ | ✓ | Dolphin's format: zstd (needs libzstd), none, bzip2, lzma, lzma2; see [RVZ](#rvz) |
+| RVZ    | `.rvz`    | ✓ | ✓ | Dolphin's format: zstd, none, bzip2, lzma, lzma2; see [RVZ](#rvz) |
 | CISO   | `.ciso`, `.wbi` | ✓ | ✓ | compact ISO |
 | GCZ    | `.gcz`    | ✓ | ✓ | Dolphin's compressed format, needs zlib |
 | FST    | directory | ✓ | ✓ | an extracted disc; `wit` composes it back into an image |
@@ -65,22 +65,20 @@ Install a C compiler, GNU make and the libraries:
 
 ```sh
 # Debian / Ubuntu
-sudo apt install build-essential libncurses-dev zlib1g-dev libzstd-dev libfuse-dev
+sudo apt install build-essential libncurses-dev zlib1g-dev libfuse-dev
 
 # Fedora
-sudo dnf install gcc make ncurses-devel zlib-devel libzstd-devel fuse-devel
+sudo dnf install gcc make ncurses-devel zlib-devel fuse-devel
 
 # Arch Linux
-sudo pacman -S base-devel ncurses zlib zstd fuse2
+sudo pacman -S base-devel ncurses zlib fuse2
 ```
 
-zlib is only needed for GCZ, zstd for RVZ images that use zstd (nearly all
-do), and FUSE for `wfuse`; the rest builds without them. bzip2 and LZMA are
-bundled.
+zlib is only needed for GCZ and FUSE only for `wfuse`; the rest builds without
+them. bzip2, LZMA and zstd are bundled.
 
-On macOS the Xcode command line tools (`xcode-select --install`) include
-clang, make, zlib and ncurses. For zstd run `brew install zstd`; the build
-finds Homebrew's copy and links it statically.
+On macOS the Xcode command line tools (`xcode-select --install`) are all you
+need: they include clang, make, zlib and ncurses.
 
 Build, test and install:
 
