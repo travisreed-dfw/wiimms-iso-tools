@@ -41,6 +41,18 @@ NKit images are not supported.
 
 ## Install
 
+### Homebrew (macOS)
+
+```sh
+brew install travisreed-dfw/tap/wiimms-iso-tools
+```
+
+This builds `wit`, `wwt` and `wdf` from source, which takes about a minute and
+needs nothing but the Xcode command line tools. `brew upgrade` updates them and
+`brew uninstall wiimms-iso-tools` removes them. Afterwards `wit GETTITLES`
+downloads current game titles; run it again after an upgrade. The formula is
+in the tap [travisreed-dfw/homebrew-tap](https://github.com/travisreed-dfw/homebrew-tap).
+
 ### Release build
 
 Each [release](https://github.com/travisreed-dfw/wiimms-iso-tools/releases)
