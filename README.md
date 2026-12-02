@@ -206,7 +206,8 @@ how small the file gets. Measured with one 206 MB WBFS file:
 
 Tips:
 
-- Reading is fast with every method, so a slow method costs time only once.
+- Unpacking is much faster than packing with every method, so a slow method
+  costs its time only once.
 - Bigger chunks compress better, because more data is compressed together,
   but an emulator has to unpack a whole chunk to read a part of it.
 - For the smallest archive that only `wit` has to read, WIA with its default
