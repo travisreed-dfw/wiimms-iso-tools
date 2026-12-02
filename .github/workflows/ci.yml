@@ -15,7 +15,7 @@ env:
 
 jobs:
   test:
-    name: test (${{ matrix.arch }}, ${{ matrix.cc }}${{ matrix.xflags && ', lto' || '' }})
+    name: test (${{ matrix.sys && format('{0}, ', matrix.sys) || '' }}${{ matrix.arch }}, ${{ matrix.cc }}${{ matrix.xflags && ', lto' || '' }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -25,6 +25,8 @@ jobs:
           - { os: ubuntu-24.04,     arch: x86_64, cc: clang }
           - { os: ubuntu-24.04-arm, arch: arm64,  cc: gcc }
           - { os: ubuntu-24.04-arm, arch: arm64,  cc: clang }
+          # Apple Silicon: Apple clang, make 3.81, bash 3.2 and BSD tools
+          - { os: macos-15,         arch: arm64,  cc: clang, sys: macos }
           # LTO with type checks catches mismatched declarations (#27)
           - os: ubuntu-24.04
             arch: x86_64
@@ -32,9 +34,10 @@ jobs:
             xflags: -flto=auto -Werror=odr -Werror=lto-type-mismatch -Werror=format-security
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
       - name: build
-        run: make -C project -j"$(nproc)" CC=${{ matrix.cc }}
+        run: make -C project -j"$(getconf _NPROCESSORS_ONLN)" CC=${{ matrix.cc }}
         env:
           XFLAGS: ${{ matrix.xflags }}
           LDFLAGS: ${{ matrix.xflags && '-flto=auto' || '' }}
@@ -45,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: failed-test-files-${{ matrix.arch }}-${{ matrix.cc }}${{ matrix.xflags && '-lto' || '' }}
+          name: failed-test-files-${{ matrix.sys || 'linux' }}-${{ matrix.arch }}-${{ matrix.cc }}${{ matrix.xflags && '-lto' || '' }}
           path: ${{ runner.temp }}/failed-test-files
 
   install:
@@ -83,20 +86,24 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: ubuntu-24.04,     arch: x86_64 }
-          - { os: ubuntu-24.04-arm, arch: arm64 }
+          - { os: ubuntu-24.04,     sys: linux, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, sys: linux, arch: arm64 }
+          - { os: macos-15,         sys: macos, arch: arm64 }
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
-      - name: build static distribution
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq $DEPS
+      - name: build distribution
         run: |
-          # distrib does its own static build from a clean tree. It isn't
-          # parallel-safe and must not reuse objects from a normal build.
+          # distrib does its own build from a clean tree (static on Linux;
+          # macOS can't link statically and needs only system libraries).
+          # It isn't parallel-safe and must not reuse objects from a normal
+          # build.
           make -C project distrib
-          mv project/wit-v*.tar.gz "wit-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz"
+          mv project/wit-v*.tar.gz "wit-${GITHUB_REF_NAME}-${{ matrix.sys }}-${{ matrix.arch }}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
-          name: wit-linux-${{ matrix.arch }}
+          name: wit-${{ matrix.sys }}-${{ matrix.arch }}
           path: wit-*.tar.gz
 
   release:
