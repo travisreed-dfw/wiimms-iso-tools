@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml)
 
-Command line tools for Linux to list, verify, convert, extract, compose, patch
+Command line tools for Linux and macOS to list, verify, convert, extract, compose, patch
 and rename Wii and GameCube disc images, and to manage WBFS drives.
 
 This is a maintained fork of [Wiimm/wiimms-iso-tools](https://github.com/Wiimm/wiimms-iso-tools)
 by Dirk Clemens (Wiimm), whose last release was 3.05a in 2022. It merges the
 pull requests that were sent upstream, fixes open issues, and adds tests, CI
-and Linux release builds. See [What changed](#what-changed-in-this-fork).
+and release builds for Linux and macOS (Apple Silicon). See [What changed](#what-changed-in-this-fork).
 
 The original documentation at <https://wit.wiimm.de/> still describes all
 commands and options.
@@ -41,15 +41,22 @@ RVZ and NKit images are not supported.
 ### Release build
 
 Each [release](https://github.com/travisreed-dfw/wiimms-iso-tools/releases)
-has static builds for Linux x86_64 and arm64:
+has static builds for Linux x86_64 and arm64, and a build for macOS on Apple
+Silicon:
 
 ```sh
-tar xzf wit-<version>-linux-x86_64.tar.gz
-cd wit-*-linux
+tar xzf wit-<version>-linux-x86_64.tar.gz    # or -linux-arm64, -macos-arm64
+cd wit-v*/
 ./install.sh          # installs to /usr/local, uses sudo if needed
 ```
 
 `./uninstall.sh` removes it again.
+
+The macOS build is not signed. `install.sh` removes the quarantine flag from
+the installed tools. If macOS still refuses to run something from a tarball
+you downloaded with a browser, clear the flag yourself:
+`xattr -dr com.apple.quarantine wit-v*/`. The macOS build has no `wfuse`, and
+`wwt` on real WBFS drives is untested there.
 
 ### Build from source
 
@@ -69,6 +76,9 @@ sudo pacman -S base-devel ncurses zlib fuse2
 zlib is only needed for GCZ and FUSE only for `wfuse`; the rest builds without
 them. bzip2 and LZMA are bundled.
 
+On macOS the Xcode command line tools (`xcode-select --install`) are all you
+need: they include clang, make, zlib and ncurses.
+
 Build, test and install:
 
 ```sh
@@ -77,6 +87,9 @@ make                  # or: make CC=clang
 make check            # run the test suite
 sudo make install     # installs to /usr/local
 ```
+
+`make install` uses `sudo` by itself when the destination isn't writable, so
+plain `make install PREFIX=$HOME/.local` works for a user-writable prefix.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|

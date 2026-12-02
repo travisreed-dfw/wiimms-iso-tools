@@ -6,8 +6,13 @@ upstream. This file covers how to work on the repo and past pitfalls.
 
 ## Rules
 
-- **Linux CLI only.** Don't add macOS or Windows support or GUI work. Old
-  upstream code paths for other systems can stay but needn't be maintained.
+- **Linux and macOS (Apple Silicon) CLI only.** Don't add Windows support or
+  GUI work. Old upstream code paths for other systems can stay but needn't be
+  maintained. On macOS there is no `wfuse` (it would need macFUSE) and no
+  Intel build.
+- **Scripts must run on macOS too:** bash 3.2 (no `${var^^}`, no `globstar`,
+  no `mapfile`), GNU make 3.81, and BSD tools (no `cp --sparse`, `touch -d`,
+  `sed -i` without a suffix, `nproc`, `sha256sum`).
 - **Never commit or distribute disc images.** `TestWBFS files/` holds the
   maintainer's real Wii games for local testing. It and `*.wbfs`, `*.iso`,
   `*.wia` and the other image extensions are in `.gitignore`; keep it that way.
@@ -29,7 +34,7 @@ upstream. This file covers how to work on the repo and past pitfalls.
 | `project/dclib/` | Wiimm's general C library |
 | `project/setup/`, `project/templates/` | install scripts and docs, filled in by `make` (`@@VAR@@` placeholders) |
 | `project/tests/run-tests.sh` | test suite (`make check`); builds a synthetic disc with `make-test-disc.py`, so no game data is needed |
-| `.github/workflows/ci.yml` | CI: gcc and clang on x86_64 and arm64, an LTO build, install/uninstall, lint; a `v*` tag publishes release tarballs |
+| `.github/workflows/ci.yml` | CI: gcc and clang on Linux x86_64 and arm64, Apple clang on macOS arm64, an LTO build, install/uninstall, lint; a `v*` tag publishes release tarballs |
 
 The version is `VERSION_NUM` in `project/Makefile`; release notes go in
 `project/templates/module/last-history.txt`. Builds print the git commit
@@ -37,8 +42,10 @@ The version is `VERSION_NUM` in `project/Makefile`; release notes go in
 
 ## Building and testing
 
-The maintainer's machine is an arm64 Mac, which can't build the Linux target,
-so build in Docker. This image has everything the build, tests and lint need:
+The maintainer's machine is an arm64 Mac. A native build there (`cd project
+&& make && make check`) tests the macOS target; copy the tree first if you
+don't want build outputs in the checkout. For the Linux target build in
+Docker. This image has everything the build, tests and lint need:
 
 ```sh
 docker build -t wit-dev - <<'EOF'
