@@ -139,5 +139,15 @@ preinstalled, so CI uses OpenSSL; install `libssl-dev` locally to match.
   it from a verified release. `NO_ZSTD=1 make` builds without it.
 - `SparseHelper` is only safe for formats whose untouched areas read as
   zeros. Keep that in mind when a write function prefills a buffer.
+- **A WIA or RVZ must decode to the same bytes as the plain ISO copy**
+  (`wit CMP --raw a.iso a.rvz`), so that a direct WBFS to RVZ has the disc
+  hash of Dolphin's RVZ of that ISO. `wit CMP` without `--raw` doesn't see
+  the difference, it skips unused sectors. Zeros aren't a valid encrypted
+  sector: they are stored as their decrypted bytes plus hash exceptions,
+  also for the padding of the hash block, and a group without data would
+  decode to empty encrypted sectors instead, so `write_unused_part_groups()`
+  writes the untouched ones. WIA `none` and `purge` are left out on purpose
+  (`keep_zeros` in `lib-wia.c`): the files grew by 20% to 57%. Check a
+  change with `dolphin-tool verify -a sha1` on the ISO and on wit's file.
 - clang warns about `-Waddress-of-packed-member` in `src/lib-wia.c`. Unaligned
   access is legal on arm64 and x86_64, so it is harmless there.

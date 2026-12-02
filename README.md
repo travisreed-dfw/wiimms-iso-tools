@@ -239,6 +239,14 @@ Things to know:
 - Like the other formats, `wit` copies only the used sectors unless you add
   `--raw`. So a round trip keeps the game data, but not the junk between the
   files.
+- An RVZ or WIA decodes to the same bytes as a plain ISO copy of the source,
+  unused sectors included. So `wit COPY game.wbfs game.rvz` gives the disc
+  hash (`dolphin-tool verify`) of the RVZ that Dolphin makes of
+  `wit COPY game.wbfs game.iso`, without the ISO in between. Images written
+  by older versions decode unused sectors of a partition to empty encrypted
+  sectors instead of zeros, and so does WIA with `--wia=none` or
+  `--wia=purge`, where the zeros would cost 20% and more. The game data is
+  the same in all of them.
 - Chunks are limited to 2 MiB when writing, because Dolphin (tested with
   v2503) reads images with larger chunks wrong, even its own. This also hits
   WIA files, where `wit` uses 40 MiB chunks by default: write a WIA that
@@ -291,6 +299,10 @@ Found and fixed in this fork:
 - WIA images could contain a wrong byte in a partition sector that began or
   ended with a zero byte. Images made by older versions can be checked with
   `wit VERIFY` or `wit CMP` against their source.
+- WIA and RVZ decoded unused sectors of a partition to empty encrypted
+  sectors, where a plain ISO copy has zeros, so the disc hash differed from
+  the ISO's. A zeroed sector inside a partition came back with other bytes,
+  even with `--raw`. See [RVZ](#rvz).
 - `make PREFIX=...` was ignored by make 3.81, and `install.sh` always asked
   for `sudo`, even for a destination the user can write to.
 

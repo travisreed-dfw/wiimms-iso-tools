@@ -24,6 +24,14 @@ wit v@@VERSION@@@@REV-TEXT@@ - @@@@-@@-@@
    (zstd is bundled), all chunk sizes and packed junk data. Writing
    uses zstd.5 and 128 KiB chunks by default and doesn't pack junk data.
    Verified in both directions with Dolphin v2503.
+ - WIA and RVZ decode to the same bytes as a plain ISO copy of the source:
+   Unused sectors of a partition come back as zeros, not as empty encrypted
+   sectors. So »wit COPY game.wbfs game.rvz« has the same disc hash in
+   Dolphin as the RVZ that Dolphin makes of »wit COPY game.wbfs game.iso«.
+   Files grow by about 0.01%. WIA with the methods NONE and PURGE keeps the
+   old behaviour, because the files would grow by 20% and more.
+ - Bug fix: WIA and RVZ lost the padding of a sector's hash block. A zeroed
+   sector in a partition came back with other bytes, even with --raw.
  - Builds and runs on macOS with Apple Silicon again (without wfuse):
    setup.sh finds zlib in the macOS SDK, PREFIX works with make 3.81, and
    »make distrib« creates a tarball there.
