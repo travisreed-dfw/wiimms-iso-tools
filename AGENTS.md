@@ -41,6 +41,23 @@ The version is `VERSION_NUM` in `project/Makefile`; release notes go in
 `project/templates/module/last-history.txt`. Builds print the git commit
 (`v3.06-fork.2 git 222ad4f8`), not upstream's SVN revision.
 
+## Releasing
+
+1. Set `VERSION_NUM` in `project/Makefile` and add the notes to
+   `last-history.txt`. Push and wait for CI.
+2. Push an annotated tag `v<version>`. CI publishes the Linux and macOS
+   tarballs with `SHA256SUMS`.
+3. Update `Formula/wiimms-iso-tools.rb` in the tap
+   `travisreed-dfw/homebrew-tap` (checkout: `~/github/homebrew-tap`): `url`,
+   `version` and the `sha256` of the tag's source tarball. Homebrew can't
+   derive the version from a tag like `v3.06-fork.2`, so keep it explicit.
+   Check with `brew install --build-from-source`, `brew test` and
+   `brew audit --strict` before pushing.
+
+GitHub's macOS arm64 runners are sometimes short: a job that isn't picked up
+within 15 minutes is cancelled and the run shows as failed. That isn't a test
+failure; rerun it with `gh run rerun <id> --failed`.
+
 ## Building and testing
 
 The maintainer's machine is an arm64 Mac. A native build there (`cd project
