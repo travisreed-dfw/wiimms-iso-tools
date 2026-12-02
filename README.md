@@ -2,6 +2,108 @@
 
 [![CI](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/travisreed-dfw/wiimms-iso-tools/actions/workflows/ci.yml)
 
+Free command line tools for Linux and macOS that convert, check and organise
+Wii and GameCube game files (disc images). The main tool is called `wit`.
+
+Typical uses:
+
+- Turn a `.wbfs` or `.iso` game into a `.rvz` for the
+  [Dolphin](https://dolphin-emu.org/) emulator, or back again.
+- Turn an `.iso` or `.rvz` of a Wii game into a `.wbfs` for a USB loader on a
+  real Wii.
+- Check that a game file isn't damaged.
+- List, rename and sort a folder full of games.
+
+This page starts with the basics. Everything else (all formats, build
+instructions, the details of RVZ, what this fork changed) is in the
+[Reference](#reference) below.
+
+## Install
+
+**macOS** (Apple Silicon), with [Homebrew](https://brew.sh/):
+
+```sh
+brew install travisreed-dfw/tap/wiimms-iso-tools
+```
+
+**Linux**: download the file for your computer from the
+[releases](https://github.com/travisreed-dfw/wiimms-iso-tools/releases)
+page (`x86_64` for most PCs, `arm64` for ARM computers), then:
+
+```sh
+tar xzf wit-<version>-linux-x86_64.tar.gz
+cd wit-v*/
+./install.sh
+```
+
+Check that it works with `wit --version`. More ways to install, and how to
+uninstall, are under [Install in detail](#install-in-detail).
+
+## Everyday tasks
+
+Type these in a terminal. Replace `game` with the name of your file; put
+names with spaces in quotes, like `"My Game.wbfs"`.
+
+| I want to... | Command |
+|--------------|---------|
+| make an RVZ for Dolphin | `wit COPY game.wbfs game.rvz` |
+| make a WBFS for a Wii USB loader | `wit COPY game.iso game.wbfs` (or from `game.rvz`) |
+| get a plain ISO | `wit COPY game.wbfs game.iso` |
+| check that a Wii game isn't damaged | `wit VERIFY game.wbfs` |
+| check that a copy has the same game data | `wit CMP game.wbfs game.rvz` |
+| see all games in a folder | `wit LIST-L ~/wii` |
+| see what is inside a game | `wit DUMP game.wbfs` |
+
+The new file's type comes from its ending: `.rvz`, `.wbfs`, `.iso` and so on.
+A conversion never changes the file you start with. It only writes the new
+one, so you decide when to delete the old one. Run `wit CMP` on the two
+first.
+
+`wit HELP` lists every command and `wit HELP COPY` explains one. There are
+more examples under [More commands](#more-commands).
+
+## Which format should I use?
+
+| You want to... | Use | Why |
+|----------------|-----|-----|
+| play in Dolphin | `.rvz` | Dolphin's own format, small and fast to load |
+| play on a real Wii with a USB loader | `.wbfs` | what the loaders expect |
+| store games in as little space as possible | `.wia` | the smallest, but slow to make; see [Speed and size](#speed-and-size) |
+| use another program that needs it | `.iso` | the plain format that everything reads; the largest |
+
+The game is the same in each of them, and you can convert between them in
+any direction.
+
+## Good to know
+
+- Converting a large game takes a minute or two. Add `-P` to see a progress
+  counter while it works.
+- Files made from a `.wbfs` don't have the checksum of a "good dump" that
+  websites list. A WBFS file leaves out the unused filler of the disc, and
+  that can't be brought back. The game itself is complete.
+- NKit files and Windows are not supported. On macOS there is no `wfuse`.
+- Stuck? `wit HELP`, the original documentation at <https://wit.wiimm.de/>,
+  or open an
+  [issue](https://github.com/travisreed-dfw/wiimms-iso-tools/issues).
+
+---
+
+## Reference
+
+The technical details. Contents:
+[About this fork](#about-this-fork) ·
+[Tools](#tools) ·
+[Image formats](#image-formats) ·
+[Install in detail](#install-in-detail) ·
+[More commands](#more-commands) ·
+[RVZ](#rvz) ·
+[Tests](#tests) ·
+[What changed in this fork](#what-changed-in-this-fork) ·
+[Contributing](#contributing) ·
+[License](#license)
+
+### About this fork
+
 Command line tools for Linux and macOS to list, verify, convert, extract,
 compose, patch and rename Wii and GameCube disc images, and to manage WBFS
 drives.
@@ -15,7 +117,7 @@ See [What changed](#what-changed-in-this-fork).
 The original documentation at <https://wit.wiimm.de/> still describes all
 commands and options.
 
-## Tools
+### Tools
 
 | Tool    | Purpose |
 |---------|---------|
@@ -24,7 +126,7 @@ commands and options.
 | `wdf`   | Pack and unpack WDF and CISO, unpack WIA, dump all of them and GCZ (also installed as `wdf-cat` and `wdf-dump`); it doesn't handle RVZ |
 | `wfuse` | Mount a disc image, WBFS file or WBFS partition as a file system (needs FUSE) |
 
-Image formats:
+### Image formats
 
 | Format | Extension | Read | Write | Notes |
 |--------|-----------|:----:|:-----:|-------|
@@ -39,9 +141,9 @@ Image formats:
 
 NKit images are not supported.
 
-## Install
+### Install in detail
 
-### Homebrew (macOS)
+#### Homebrew (macOS)
 
 ```sh
 brew install travisreed-dfw/tap/wiimms-iso-tools
@@ -55,7 +157,7 @@ the install, `brew upgrade wiimms-iso-tools` updates the tools and
 current game titles; run it again after an upgrade. The formula is in the tap
 [travisreed-dfw/homebrew-tap](https://github.com/travisreed-dfw/homebrew-tap).
 
-### Release build
+#### Release build
 
 Each [release](https://github.com/travisreed-dfw/wiimms-iso-tools/releases)
 has static builds for Linux x86_64 and arm64, and a build for macOS on Apple
@@ -75,7 +177,7 @@ you downloaded with a browser, clear the flag yourself:
 `xattr -dr com.apple.quarantine wit-v*/`. The macOS build has no `wfuse`, and
 `wwt` on real WBFS drives is untested there.
 
-### Build from source
+#### Build from source
 
 Install a C compiler, GNU make and the libraries:
 
@@ -120,7 +222,7 @@ plain `make install PREFIX=$HOME/.local` works for a user-writable prefix.
 After installing, `wit GETTITLES` downloads current game titles from
 [GameTDB](https://www.gametdb.com/).
 
-## Quick start
+### More commands
 
 ```sh
 wit LIST-L ~/wii                      # list all images in a directory
@@ -143,7 +245,7 @@ wwt LIST -a                           # list discs on all WBFS drives
 
 `wit HELP` lists every command and `wit HELP COPY` explains one.
 
-### File name escapes
+#### File name escapes
 
 `COPY`, `MOVE` and the other commands that write images replace these escapes
 in the destination. If escapes are used, missing directories are created.
@@ -162,32 +264,7 @@ in the destination. If escapes are used, missing directories are created.
 | `%y` | `title [ID6]` |
 | `%+` | `ID6.wbfs` for WBFS output, otherwise `%x` |
 
-## Tests
-
-`make check` runs [project/tests/run-tests.sh](project/tests/run-tests.sh).
-It builds a tiny synthetic Wii disc, so no game data is needed, and checks
-conversions to and from every format, the compression methods and chunk sizes
-of WIA and RVZ, extract and recompose, `wwt` on a WBFS file, and regression
-tests for the fixed issues.
-
-To also verify and round-trip your own images:
-
-```sh
-WIT_TEST_IMAGES=~/wii make check
-```
-
-The images are only read. Disc images are in `.gitignore`; never commit them.
-
-CI builds with gcc and clang on Linux x86_64 and arm64 and with Apple clang on
-macOS arm64, runs the tests, does an LTO build with type-mismatch checks, and
-tests install, `GETTITLES` and uninstall. Pushing a `v*` tag publishes release
-builds.
-
-The test suite checks RVZ only against `wit` itself. Compatibility with
-Dolphin was checked by hand with `dolphin-tool` v2503 in both directions;
-[AGENTS.md](AGENTS.md) describes how to repeat that.
-
-## RVZ
+### RVZ
 
 RVZ is the compressed format of the [Dolphin](https://dolphin-emu.org/)
 emulator. `wit` and `wwt` read and write it like any other image format, so
@@ -203,7 +280,7 @@ wit COPY game.rvz  game.wbfs                # back to WBFS (or .iso, .wdf, .wia,
 wit CMP  game.wbfs game.rvz                 # compare the used sectors
 ```
 
-### Speed and size
+#### Speed and size
 
 Converting to and from RVZ with the default settings is fast, about 100 MB
 per second on a current laptop: a few seconds for a small game and under a
@@ -256,7 +333,32 @@ Things to know:
   WIA files, where `wit` uses 40 MiB chunks by default: write a WIA that
   Dolphin shall read with `--wia=lzma@1`.
 
-## What changed in this fork
+### Tests
+
+`make check` runs [project/tests/run-tests.sh](project/tests/run-tests.sh).
+It builds a tiny synthetic Wii disc, so no game data is needed, and checks
+conversions to and from every format, the compression methods and chunk sizes
+of WIA and RVZ, extract and recompose, `wwt` on a WBFS file, and regression
+tests for the fixed issues.
+
+To also verify and round-trip your own images:
+
+```sh
+WIT_TEST_IMAGES=~/wii make check
+```
+
+The images are only read. Disc images are in `.gitignore`; never commit them.
+
+CI builds with gcc and clang on Linux x86_64 and arm64 and with Apple clang on
+macOS arm64, runs the tests, does an LTO build with type-mismatch checks, and
+tests install, `GETTITLES` and uninstall. Pushing a `v*` tag publishes release
+builds.
+
+The test suite checks RVZ only against `wit` itself. Compatibility with
+Dolphin was checked by hand with `dolphin-tool` v2503 in both directions;
+[AGENTS.md](AGENTS.md) describes how to repeat that.
+
+### What changed in this fork
 
 Pull requests that were sent upstream:
 
@@ -313,12 +415,12 @@ Found and fixed in this fork:
 Also: code shared between `wit` and `wwt` instead of copied, dead code
 removed, `PREFIX` support and a `make uninstall` target.
 
-## Contributing
+### Contributing
 
 Issues and pull requests are welcome. Please run `make check` before opening a
 pull request and add a test with bug fixes.
 
-## License
+### License
 
 GPL-2.0-or-later, see [project/gpl-2.0.txt](project/gpl-2.0.txt).
 Copyright © 2009–2022 Dirk Clemens (Wiimm), plus the contributors listed above.
