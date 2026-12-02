@@ -189,6 +189,31 @@ wit COPY game.rvz  game.wbfs                # back to WBFS (or .iso, .wdf, .wia,
 wit CMP  game.wbfs game.rvz                 # compare the used sectors
 ```
 
+### Speed and size
+
+Converting to and from RVZ with the default settings is fast, about 100 MB
+per second on a current laptop: a few seconds for a small game and under a
+minute for a 4 GB one. The compression method decides how long it takes and
+how small the file gets. Measured with one 206 MB WBFS file:
+
+| Options | Time | Size | Use it for |
+|---------|-----:|-----:|------------|
+| `--rvz` (zstd level 5, 128 KiB chunks) | 3 s | 122 MB | the default; same settings as Dolphin |
+| `--rvz=zstd.9` | 4 s | 121 MB | hardly worth it |
+| `--rvz=lzma` | 27 s | 113 MB | a smaller file, if you can wait |
+| `--rvz=lzma --chunk-size 2M` | 29 s | 106 MB | the smallest RVZ; Dolphin loads large chunks a bit slower |
+| `--wia` (lzma, 40 MiB chunks) | 39 s | 83 MB | archiving, not for Dolphin (see below) |
+
+Tips:
+
+- Reading is fast with every method, so a slow method costs time only once.
+- Bigger chunks compress better, because more data is compressed together,
+  but an emulator has to unpack a whole chunk to read a part of it.
+- For the smallest archive that only `wit` has to read, WIA with its default
+  settings beats every RVZ. Convert it to RVZ when you want to play it.
+- `wit CMP source.wbfs new.rvz` after a conversion confirms that the copy is
+  complete, before you delete the source.
+
 Things to know:
 
 - **Reading** supports everything Dolphin writes: all compression methods,
