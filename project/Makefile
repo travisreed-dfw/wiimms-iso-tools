@@ -45,7 +45,7 @@ WDF_LONG		= Wiimms WDF Tool
 WFUSE_SHORT		= wfuse
 WFUSE_LONG		= Wiimms FUSE Tool
 
-VERSION_NUM		= 3.06-fork.1
+VERSION_NUM		= 3.06-fork.2
 BETA_VERSION		= 0
 			# 0:off  -1:"beta"  >0:"beta#"
 
