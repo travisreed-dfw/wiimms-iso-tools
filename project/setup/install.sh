@@ -98,7 +98,15 @@ do
     install $INST_FLAGS bin/$f "$BIN_PATH/$f"
 done
 
-[[ $SYSTEM = mac ]] && xattr -dr com.apple.quarantine "$BIN_PATH" || true
+# macOS: remove the quarantine flag, but only from the installed tools.
+# The whole directory gave errors for broken links of other software (#26).
+if [[ $SYSTEM = mac ]]
+then
+    for f in $BIN_FILES
+    do
+	[[ -f $BIN_PATH/$f ]] && xattr -d com.apple.quarantine "$BIN_PATH/$f" 2>/dev/null
+    done
+fi
 
 #------------------------------------------------------------------------------
 echo "*** create wdf links"

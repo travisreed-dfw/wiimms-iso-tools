@@ -27,7 +27,8 @@ wit v@@VERSION@@@@REV-TEXT@@ - @@@@-@@-@@
  - Builds and runs on macOS with Apple Silicon again (without wfuse):
    setup.sh finds zlib in the macOS SDK, PREFIX works with make 3.81, and
    »make distrib« creates a tarball there.
- - install.sh uses sudo only if the destination isn't writable.
+ - install.sh uses sudo only if the destination isn't writable. On macOS
+   it removes the quarantine flag only from the tools it installs (#26).
  - New test suite (make check) and CI for Linux and macOS.
 
 ~
