@@ -55,7 +55,10 @@ have_sha=0
 [[ -r /usr/include/openssl/sha.h ]] && have_sha=1
 
 have_zlib=0
-if [[ $NO_ZLIB != 1 && -r /usr/include/zlib.h || -r /usr/local/include/zlib.h ]]
+# macOS has no /usr/include; its headers are in the SDK, so ask the compiler
+if [[ $NO_ZLIB != 1 && -r /usr/include/zlib.h || -r /usr/local/include/zlib.h ]] \
+	|| [[ $NO_ZLIB != 1 && $(uname -s) = Darwin ]] \
+		&& echo '#include <zlib.h>' | $CC -E - >/dev/null 2>&1
 then
     have_zlib=1
     defines="$defines -DHAVE_ZLIB=1"

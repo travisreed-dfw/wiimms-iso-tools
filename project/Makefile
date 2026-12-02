@@ -86,7 +86,9 @@ ifeq ($(origin CC),default)
 endif
 export CC PREFIX
 
-DUMMY			:= $(shell $(SHELL) ./setup.sh)
+# pass CC and PREFIX explicitly: before GNU make 4.4, $(shell) doesn't see
+# exported variables, and make 3.81 (macOS) not even those of the command line
+DUMMY			:= $(shell CC='$(CC)' PREFIX='$(PREFIX)' $(SHELL) ./setup.sh)
 include Makefile.setup
 
 # " r1234" (Wiimm's SVN), " git 1a2b3c4d" (this fork) or "" (unknown)
@@ -363,7 +365,8 @@ endif
 
 DISTRIB_RM	= ./wit-v$(VERSION)-r
 DISTRIB_BASE	= wit-v$(VERSION)$(if $(filter svn,$(REVISION_SOURCE)),-r$(REVISION_NEXT))
-DISTRIB_PATH	= ./$(DISTRIB_BASE)-$(SYSTEM2)
+# SYSTEM2 is "mac/arm" on macOS
+DISTRIB_PATH	= ./$(DISTRIB_BASE)-$(subst /,-,$(SYSTEM2))
 DISTRIB_I386	= $(DISTRIB_BASE)-i386.tar.gz
 DISTRIB_X86_64	= $(DISTRIB_BASE)-x86_64.tar.gz
 DISTRIB_MAC	= $(DISTRIB_BASE)-mac.tar.gz
@@ -597,7 +600,8 @@ endif
 .PHONY : distrib
 distrib:
 ifeq ($(SYSTEM),mac)
-	@$(MAKE) --no-print-directory mac-distrib
+	@# macOS can't link static binaries; the tools need only system libraries
+	@$(MAKE) --no-print-directory all doc gen-distrib wit.def
 else ifeq ($(SYSTEM),cygwin)
 	$(MAKE) --no-print-directory all doc cygwin-copy.sh \
 		$(CYGWIN_SCRIPTS) gen-distrib wit.def
