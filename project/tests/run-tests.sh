@@ -64,6 +64,10 @@ eq()	# NAME EXPECTED ACTUAL
 
 section() { printf '\n== %s\n' "$*"; }
 
+# The script must run with bash 3.2 and BSD tools (macOS): no ${var^^},
+# no globstar, no GNU-only options like 'cp --sparse' or 'touch -d'.
+upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
+
 wit() { command wit --no-color "$@"; }
 wwt() { command wwt --no-color "$@"; }
 
@@ -99,9 +103,10 @@ section "conversions round-trip"
 
 for fmt in wbfs wdf wia ciso gcz
 do
-    ok "ISO -> ${fmt^^}"		wit COPY -q t.iso "t.$fmt" "--$fmt"
-    ok "${fmt^^} equals ISO"	wit CMP -q t.iso "t.$fmt"
-    ok "${fmt^^} -> ISO"		wit COPY -q "t.$fmt" "back-$fmt.iso"
+    FMT="$(upper "$fmt")"
+    ok "ISO -> $FMT"		wit COPY -q t.iso "t.$fmt" "--$fmt"
+    ok "$FMT equals ISO"	wit CMP -q t.iso "t.$fmt"
+    ok "$FMT -> ISO"		wit COPY -q "t.$fmt" "back-$fmt.iso"
     ok "back-$fmt.iso equals ISO"	wit CMP -q t.iso "back-$fmt.iso"
 done
 for c in none purge bzip2 lzma lzma2
@@ -117,7 +122,7 @@ section "WIA keeps zeros at sector edges"
 # partition buffer with a non-zero empty sector. Encrypted sectors that begin
 # or end with zeros came back with other bytes there. A freshly composed disc
 # hits that only by chance (the title key is random), so force it.
-cp --sparse=always t.iso edge.iso
+wit COPY -q t.iso edge.iso		# a sparse copy
 eq "sectors patched" "ok" "$(python3 - edge.iso <<'PYTHON'
 import sys
 SECTOR = 0x8000
@@ -152,7 +157,7 @@ ok "recomposed equals ISO"	wit CMP -q t.iso re.iso
 #------------------------------------------------------------------------------
 section "timestamps (#12)"
 
-touch -d '2020-01-02 03:04:05' t.iso
+touch -t 202001020304.05 t.iso
 wit COPY -q t.iso ts.wia --wia=purge && wit COPY -q ts.wia ts.iso
 eq "WIA purge keeps date" "2020-01-02" "$(date -r ts.iso +%F)"
 
@@ -213,17 +218,22 @@ eq "empty after REMOVE"	"" "$(wwt LIST -p drive.wbfs | awk '/^WTST01/ {print $1}
 
 if [[ -n ${WIT_TEST_IMAGES:-} ]]
 then
-    shopt -s nullglob nocaseglob globstar
-    images=("$WIT_TEST_IMAGES"/**/*.{wbfs,iso,wdf,wia,ciso})
-    for img in "${images[@]}"
+    images=()
+    while IFS= read -r img
+    do
+	images+=("$img")
+    done < <(find "$WIT_TEST_IMAGES" -type f \( -iname '*.wbfs' -o -iname '*.iso' \
+		-o -iname '*.wdf' -o -iname '*.wia' -o -iname '*.ciso' \) | sort)
+    for img in ${images[@]+"${images[@]}"}
     do
 	id="$(wit ID6 "$img")"
 	section "real image $id ($(basename "$img"))"
 	ok "$id verify"			wit VERIFY -q "$img"
 	for fmt in iso wdf wia ciso wbfs
 	do
-	    ok "$id -> ${fmt^^}"		wit COPY -q "$img" "real.$fmt" "--$fmt"
-	    ok "$id ${fmt^^} equals source"	wit CMP -q "$img" "real.$fmt"
+	    FMT="$(upper "$fmt")"
+	    ok "$id -> $FMT"		wit COPY -q "$img" "real.$fmt" "--$fmt"
+	    ok "$id $FMT equals source"	wit CMP -q "$img" "real.$fmt"
 	    rm -f "real.$fmt"
 	done
     done
