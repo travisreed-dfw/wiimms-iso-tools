@@ -118,7 +118,7 @@ done
 #------------------------------------------------------------------------------
 section "WIA keeps zeros at sector edges"
 
-# Sparse writing skips zeros at both ends of a buffer, and WIA prefills its
+# Sparse writing skips zeros at both ends of a buffer, and WIA prefilled its
 # partition buffer with a non-zero empty sector. Encrypted sectors that begin
 # or end with zeros came back with other bytes there. A freshly composed disc
 # hits that only by chance (the title key is random), so force it.
@@ -144,6 +144,61 @@ do
     ok "edge ISO -> WIA $c"		wit COPY -q edge.iso "edge-$c.wia" "--wia=$c"
     ok "edge WIA $c equals ISO"	wit CMP -q edge.iso "edge-$c.wia"
 done
+
+#------------------------------------------------------------------------------
+section "WIA and RVZ keep unused sectors"
+
+# A WIA or RVZ must decode to the same bytes as a plain ISO copy, so that
+# 'wit COPY a.wbfs b.rvz' gives the image that Dolphin makes of the ISO.
+# Unused sectors of a partition are zeros in the ISO, which isn't a valid
+# encrypted sector: They came back as an encrypted empty sector, and with
+# --raw as garbage, because the padding of the hash block got lost.
+#
+# zero.iso has 14 MiB of zeroed sectors in its partition. That covers
+# sectors in a written group, groups that are never written, and with a
+# chunk size of 2 MiB several of them, which then share their data.
+#
+# WIA with the methods 'none' and 'purge' is left out: It still stores the
+# unused sectors as empty sectors, because the zeros would enlarge it a lot.
+cp -R fst fst-zero
+python3 -c 'open("fst-zero/files/fill.bin","wb").write(bytes(range(256))*0x10000)'
+ok "compose ISO with a 16 MiB file"	wit COPY -q fst-zero zero.iso
+eq "sectors zeroed" "ok" "$(python3 - zero.iso <<'PYTHON'
+import sys
+DATA = 0xF800000 + 0x20000	# data of the first partition
+MiB = 0x100000
+with open(sys.argv[1], "r+b") as f:
+    f.seek(0, 2)
+    if f.tell() < DATA + 16 * MiB:
+        print("partition too small")
+    else:
+        f.seek(DATA + 2 * MiB)
+        f.write(bytes(14 * MiB))
+        print("ok")
+PYTHON
+)"
+for c in wia wia=bzip2 wia=lzma@1 rvz rvz=none rvz=lzma
+do
+    ok "zero ISO -> $c"		wit COPY -q zero.iso zero.img "--$c"
+    ok "$c equals ISO"		wit CMP -q zero.iso zero.img
+    ok "$c equals ISO, raw"	wit CMP -q --raw zero.iso zero.img
+    rm -f zero.img
+done
+for size in 32K 2M
+do
+    ok "zero ISO -> RVZ $size"		wit COPY -q zero.iso "zero-$size.rvz" --rvz=none --chunk-size "$size"
+    ok "RVZ $size equals ISO, raw"	wit CMP -q --raw zero.iso "zero-$size.rvz"
+done
+# 14 MiB of zeros are at least 6 groups of 2 MiB: stored once, not 6 times
+eq "unused groups share their data" "shared" \
+	"$( (( $(wc -c < zero-2M.rvz) < 10 * 1048576 )) && echo shared || echo "not shared" )"
+
+# the conversion this is for: WBFS -> RVZ gives the same as WBFS -> ISO
+ok "WBFS -> ISO"			wit COPY -q t.wbfs plain.iso
+ok "WBFS -> RVZ"			wit COPY -q t.wbfs direct.rvz
+ok "WBFS -> RVZ equals ISO, raw"	wit CMP -q --raw plain.iso direct.rvz
+ok "ISO -> WIA equals ISO, raw"	wit CMP -q --raw plain.iso t.wia
+rm -rf fst-zero zero.iso zero-*.rvz plain.iso direct.rvz
 
 #------------------------------------------------------------------------------
 section "RVZ (#rvz)"
@@ -280,8 +335,12 @@ then
 	    FMT="$(upper "$fmt")"
 	    ok "$id -> $FMT"		wit COPY -q "$img" "real.$fmt" "--$fmt"
 	    ok "$id $FMT equals source"	wit CMP -q "$img" "real.$fmt"
-	    rm -f "real.$fmt"
+	    # WIA and RVZ decode to the same bytes as the ISO, also if unused
+	    [[ $fmt == wia || $fmt == rvz ]] \
+		&& ok "$id $FMT equals ISO, raw" wit CMP -q --raw real.iso "real.$fmt"
+	    [[ $fmt == iso ]] || rm -f "real.$fmt"
 	done
+	rm -f real.iso
     done
     ((${#images[@]})) || echo "  (no images found in $WIT_TEST_IMAGES)"
 fi

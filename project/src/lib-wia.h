@@ -414,7 +414,10 @@ typedef struct wia_controller_t
     int			gdata_part;	// partition index of current group data
 
     aes_key_t		akey;		// akey of 'gdata_part'
-    wd_part_sector_t	empty_sector;	// empty encrypted sector, calced with 'akey'
+    bool		keep_zeros;	// writing: unused partition sectors decode
+					// to zeros, see write_cached_gdata()
+    wd_part_sector_t	empty_sector;	// !keep_zeros: empty encrypted sector,
+					// calced with 'akey'
 
     //----- RVZ support
 
@@ -431,7 +434,8 @@ typedef struct wia_controller_t
     u32			zstd_buf_size;	// alloced size of 'zstd_buf'
     void		* zstd_cctx;	// ZSTD: compression context if writing
 
-    // for each sector of a partition group: true if data was written to it
+    // !keep_zeros: for each sector of a partition group: true if data was
+    // written to it
     u8			gdata_written[WIA_MAX_CHUNK_FACTOR*WII_GROUP_SECTORS];
 
 } wia_controller_t;

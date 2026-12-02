@@ -79,6 +79,7 @@
 static bool empty_decrypted_sector_initialized = false;
 static wd_part_sector_t empty_decrypted_sector;
 
+
 //
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////			    manage WIA			///////////////
@@ -2382,6 +2383,7 @@ static enumError write_part_data
 	  g++, gdata += WII_GROUP_DATA_SIZE, hashtab1 += WII_GROUP_HASH_SIZE )
     {
 	u8 hashtab2[WII_GROUP_HASH_SIZE];
+	memset(hashtab2,0,sizeof(hashtab2));
 	wd_calc_group_hashes(gdata,hashtab2,0,0);
 
      #if WATCH_GROUP >= 0 && defined(TEST)
@@ -2398,65 +2400,30 @@ static enumError write_part_data
 
 	int is;
 	wia_exception_t * except = except_list->exception;
-	noPRINT("** exc=%p,%p, gdata=%p, hash=%p\n",
-		except_list, except, gdata, hashtab1 );
 	for ( is = 0; is < WII_GROUP_SECTORS; is++ )
 	{
-	    wd_part_sector_t * sector1
-		= (wd_part_sector_t*)( hashtab1 + is * WII_SECTOR_HASH_SIZE );
-	    wd_part_sector_t * sector2
-		= (wd_part_sector_t*)( hashtab2 + is * WII_SECTOR_HASH_SIZE );
+	    const u8 * sect1 = hashtab1 + is * WII_SECTOR_HASH_SIZE;
+	    const u8 * sect2 = hashtab2 + is * WII_SECTOR_HASH_SIZE;
 
-	    int ih;
-	    u8 * h1 = sector1->h0[0];
-	    u8 * h2 = sector2->h0[0];
-	    for ( ih = 0; ih < WII_N_ELEMENTS_H0; ih++ )
+	    // The calculated hash block has zeroed padding. The padding areas
+	    // are 0x14 and 0x20 bytes long, so the last exception of each area
+	    // is placed to end with it and may overlap its predecessor.
+
+	    u32 off;
+	    for ( off = 0; off < WII_SECTOR_HASH_SIZE; off += WII_HASH_SIZE )
 	    {
-		if (memcmp(h1,h2,WII_HASH_SIZE))
+		if ( off > WII_SECTOR_HASH_SIZE - WII_HASH_SIZE )
+		    off = WII_SECTOR_HASH_SIZE - WII_HASH_SIZE;
+		else if ( off > offsetof(wd_part_sector_t,h2) - WII_HASH_SIZE
+		       && off < offsetof(wd_part_sector_t,h2) )
+		    off = offsetof(wd_part_sector_t,h2) - WII_HASH_SIZE;
+
+		if (memcmp(sect1+off,sect2+off,WII_HASH_SIZE))
 		{
-		    TRACE("%5u.%02u.H0.%02u -> %04zx,%04zx\n",
-				wia->gdata_group, is, ih,
-				h1 - hashtab1,  h2 - hashtab2 );
-		    except->offset = htons(h1-hashtab1);
-		    memcpy(except->hash,h1,sizeof(except->hash));
+		    except->offset = htons( sect1 + off - hashtab1 );
+		    memcpy(except->hash,sect1+off,sizeof(except->hash));
 		    except++;
 		}
-		h1 += WII_HASH_SIZE;
-		h2 += WII_HASH_SIZE;
-	    }
-
-	    h1 = sector1->h1[0];
-	    h2 = sector2->h1[0];
-	    for ( ih = 0; ih < WII_N_ELEMENTS_H1; ih++ )
-	    {
-		if (memcmp(h1,h2,WII_HASH_SIZE))
-		{
-		    TRACE("%5u.%02u.H1.%u  -> %04zx,%04zx\n",
-				wia->gdata_group, is, ih,
-				h1 - hashtab1,  h2 - hashtab2 );
-		    except->offset = htons(h1-hashtab1);
-		    memcpy(except->hash,h1,sizeof(except->hash));
-		    except++;
-		}
-		h1 += WII_HASH_SIZE;
-		h2 += WII_HASH_SIZE;
-	    }
-
-	    h1 = sector1->h2[0];
-	    h2 = sector2->h2[0];
-	    for ( ih = 0; ih < WII_N_ELEMENTS_H2; ih++ )
-	    {
-		if (memcmp(h1,h2,WII_HASH_SIZE))
-		{
-		    TRACE("%5u.%02u.H2.%u  -> %04zx,%04zx\n",
-				wia->gdata_group, is, ih,
-				h1 - hashtab1,  h2 - hashtab2 );
-		    except->offset = htons(h1-hashtab1);
-		    memcpy(except->hash,h1,sizeof(except->hash));
-		    except++;
-		}
-		h1 += WII_HASH_SIZE;
-		h2 += WII_HASH_SIZE;
 	    }
 	}
 	except_list->n_exceptions = htons( except - except_list->exception );
@@ -2528,56 +2495,147 @@ static enumError write_cached_gdata
 
     wia->gdata_group = -1;
 
+    // A sector of a partition that the source doesn't supply reads as zeros
+    // in a plain ISO, and the image shall decode to exactly that ISO. So
+    // 'gdata' is prefilled with zeros. They aren't a valid encrypted sector,
+    // and write_part_data() stores them as data with hash exceptions.
+    //
+    // WIA without compression is the exception (!keep_zeros), because that
+    // data can't be purged and would enlarge the file a lot. There 'gdata' is
+    // prefilled with an empty encrypted sector, which is stored as zeros.
+
     if ( new_part < 0 )
     {
 	memset(wia->gdata,0,wia->gdata_size);
-	wia->gdata_part  = -1;
+	wia->gdata_part = -1;
+	return err;
     }
-    else
+
+    DASSERT( new_part < wia->disc.n_part );
+    const bool new_key = wia->gdata_part != new_part;
+    if (new_key)
     {
-	DASSERT( new_part < wia->disc.n_part );
-	if ( wia->gdata_part != new_part )
+	wia->gdata_part = new_part;
+	wd_aes_set_key(&wia->akey,wia->part[new_part].part_key);
+    }
+
+    if (wia->keep_zeros)
+    {
+	memset(wia->gdata,0,wia->gdata_size);
+	return err;
+    }
+
+    if (new_key)
+    {
+	if (!empty_decrypted_sector_initialized)
 	{
-	    if (!empty_decrypted_sector_initialized)
-	    {
-		PRINT("SETUP empty_decrypted_sector\n");
-		empty_decrypted_sector_initialized = true;
+	    PRINT("SETUP empty_decrypted_sector\n");
+	    empty_decrypted_sector_initialized = true;
 
-		wd_part_sector_t * empty = &empty_decrypted_sector;
-		memset(empty,0,sizeof(empty_decrypted_sector));
+	    wd_part_sector_t * empty = &empty_decrypted_sector;
+	    memset(empty,0,sizeof(empty_decrypted_sector));
 
-		int i;
-		SHA1(empty->data[0],WII_H0_DATA_SIZE,empty->h0[0]);
-		for ( i = 1; i < WII_N_ELEMENTS_H0; i++ )
-		    memcpy(empty->h0[i],empty->h0[0],WII_HASH_SIZE);
+	    int i;
+	    SHA1(empty->data[0],WII_H0_DATA_SIZE,empty->h0[0]);
+	    for ( i = 1; i < WII_N_ELEMENTS_H0; i++ )
+		memcpy(empty->h0[i],empty->h0[0],WII_HASH_SIZE);
 
-		SHA1(empty->h0[0],sizeof(empty->h0),empty->h1[0]);
-		for ( i = 1; i < WII_N_ELEMENTS_H1; i++ )
-		    memcpy(empty->h1[i],empty->h1[0],WII_HASH_SIZE);
+	    SHA1(empty->h0[0],sizeof(empty->h0),empty->h1[0]);
+	    for ( i = 1; i < WII_N_ELEMENTS_H1; i++ )
+		memcpy(empty->h1[i],empty->h1[0],WII_HASH_SIZE);
 
-		SHA1(empty->h1[0],sizeof(empty->h1),empty->h2[0]);
-		for ( i = 1; i < WII_N_ELEMENTS_H2; i++ )
-		    memcpy(empty->h2[i],empty->h2[0],WII_HASH_SIZE);
-	    }
-
-	    wia->gdata_part = new_part;
-	    wd_aes_set_key(&wia->akey,wia->part[new_part].part_key);
-
-	    if ( wia->wdisc && !wia->wdisc->part[new_part].is_encrypted )
-		memcpy(&wia->empty_sector,&empty_decrypted_sector,sizeof(wia->empty_sector));
-	    else
-		wd_encrypt_sectors(0,&wia->akey,
-			&empty_decrypted_sector,0,&wia->empty_sector,1);
+	    SHA1(empty->h1[0],sizeof(empty->h1),empty->h2[0]);
+	    for ( i = 1; i < WII_N_ELEMENTS_H2; i++ )
+		memcpy(empty->h2[i],empty->h2[0],WII_HASH_SIZE);
 	}
 
-	int i;
-	u8 * dest = wia->gdata;
-	for ( i = 0; i < wia->chunk_sectors; i++, dest += WII_SECTOR_SIZE )
-	    memcpy( dest, &wia->empty_sector, WII_SECTOR_SIZE );
-	memset(wia->gdata_written,0,sizeof(wia->gdata_written));
+	if ( wia->wdisc && !wia->wdisc->part[new_part].is_encrypted )
+	    memcpy(&wia->empty_sector,&empty_decrypted_sector,sizeof(wia->empty_sector));
+	else
+	    wd_encrypt_sectors(0,&wia->akey,
+			&empty_decrypted_sector,0,&wia->empty_sector,1);
     }
 
+    int i;
+    u8 * dest = wia->gdata;
+    for ( i = 0; i < wia->chunk_sectors; i++, dest += WII_SECTOR_SIZE )
+	memcpy( dest, &wia->empty_sector, WII_SECTOR_SIZE );
+    memset(wia->gdata_written,0,sizeof(wia->gdata_written));
+
     return err;
+}
+
+static enumError write_unused_part_groups
+(
+    // A group without data decodes to empty, but valid encrypted sectors.
+    // With 'keep_zeros', the groups of a partition that were never written
+    // must decode to zeros like the other unused sectors (see
+    // write_cached_gdata()). All full groups of a partition get the same
+    // data then, so it is stored only once and the other groups refer to it.
+
+    struct SuperFile_t	* sf		// destination file
+)
+{
+    DASSERT(sf);
+    DASSERT(sf->wia);
+    wia_controller_t * wia = sf->wia;
+    DASSERT( wia->gdata_group < 0 );
+    if (!wia->keep_zeros)
+	return ERR_OK;
+
+    int ip;
+    for ( ip = 0; ip < wia->disc.n_part; ip++ )
+    {
+	int shared = -1; // first group of a full chunk of zeros
+
+	int ipd;
+	for ( ipd = 0; ipd < 2; ipd++ )
+	{
+	    const wia_part_data_t * pd = wia->part[ip].pd + ipd;
+
+	    u32 base, sect;
+	    for ( base = sect = 0; base < pd->n_groups;
+			base += wia->sub_chunks, sect += wia->chunk_sectors )
+	    {
+		const u32 group = pd->group_index + base;
+		u32 n_sub = pd->n_groups - base;
+		if ( n_sub > wia->sub_chunks )
+		     n_sub = wia->sub_chunks;
+		DASSERT( group + n_sub <= wia->group_used );
+
+		u32 i;
+		for ( i = 0; i < n_sub; i++ )
+		    if ( wia->group[group+i].data_size )
+			break;
+		if ( i < n_sub )
+		    continue; // already written
+
+		u32 n_sect = pd->n_sectors - sect;
+		if ( n_sect > wia->chunk_sectors )
+		     n_sect = wia->chunk_sectors;
+
+		if ( n_sect == wia->chunk_sectors && shared >= 0 )
+		{
+		    memcpy( wia->group + group, wia->group + shared,
+				n_sub * sizeof(*wia->group) );
+		    continue;
+		}
+
+		enumError err = write_cached_gdata(sf,ip);
+		if (err)
+		    return err;
+		wia->gdata_group = group;
+		wia->gdata_used  = n_sect * WII_SECTOR_SIZE;
+		err = write_cached_gdata(sf,-1);
+		if (err)
+		    return err;
+
+		if ( n_sect == wia->chunk_sectors )
+		    shared = group;
+	    }
+	}
+    }
+    return ERR_OK;
 }
 
 //
@@ -2739,15 +2797,16 @@ enumError WriteWIA
 				overlap1 - base_off, end_off - overlap1,
 				base_off, wia->gdata_used );
 
-		    // 'gdata' is prefilled with empty sectors, which aren't zero,
-		    // and sparse writing skips zeros. So a sector that is only
-		    // written in parts must be cleared first.
+		    // Without 'keep_zeros', 'gdata' is prefilled with empty
+		    // sectors, which aren't zero, and sparse writing skips zeros.
+		    // So a sector that is only written in parts must be cleared
+		    // first.
 
 		    const u32 goff1 = overlap1 - base_off;
 		    const u32 goff2 = end_off  - base_off;
 		    u32 sect;
 		    for ( sect = goff1 / WII_SECTOR_SIZE;
-			  sect < wia->chunk_sectors
+			  !wia->keep_zeros && sect < wia->chunk_sectors
 				&& sect * WII_SECTOR_SIZE < goff2; sect++ )
 		    {
 			if (!wia->gdata_written[sect])
@@ -3149,6 +3208,7 @@ enumError SetupWriteWIA
     disc->disc_type	= WD_DT_UNKNOWN;
     disc->compression	= compr_method;
     disc->chunk_size	= wia->file_chunk_size;
+    wia->keep_zeros	= wia->is_rvz || compr_method >= WD_COMPR__FIRST_REAL;
 
     switch(compr_method)
     {
@@ -3331,6 +3391,8 @@ enumError TermWriteWIA
     //----- write chached gdata
 
     enumError err = write_cached_gdata(sf,-1);
+    if (!err)
+	err = write_unused_part_groups(sf);
     if (err)
 	return err;
 
