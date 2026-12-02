@@ -30,11 +30,12 @@ Image formats:
 | WBFS   | `.wbfs`   | ✓ | ✓ | single-disc WBFS files and WBFS drives |
 | WDF    | `.wdf`    | ✓ | ✓ | Wii Disc Format v1 and v2 |
 | WIA    | `.wia`    | ✓ | ✓ | compressed: none, purge, bzip2, lzma, lzma2 |
+| RVZ    | `.rvz`    | ✓ | ✓ | Dolphin's format: zstd (needs libzstd), none, bzip2, lzma, lzma2; see [RVZ](#rvz) |
 | CISO   | `.ciso`, `.wbi` | ✓ | ✓ | compact ISO |
 | GCZ    | `.gcz`    | ✓ | ✓ | Dolphin's compressed format, needs zlib |
 | FST    | directory | ✓ | ✓ | an extracted disc; `wit` composes it back into an image |
 
-RVZ and NKit images are not supported.
+NKit images are not supported.
 
 ## Install
 
@@ -64,20 +65,22 @@ Install a C compiler, GNU make and the libraries:
 
 ```sh
 # Debian / Ubuntu
-sudo apt install build-essential libncurses-dev zlib1g-dev libfuse-dev
+sudo apt install build-essential libncurses-dev zlib1g-dev libzstd-dev libfuse-dev
 
 # Fedora
-sudo dnf install gcc make ncurses-devel zlib-devel fuse-devel
+sudo dnf install gcc make ncurses-devel zlib-devel libzstd-devel fuse-devel
 
 # Arch Linux
-sudo pacman -S base-devel ncurses zlib fuse2
+sudo pacman -S base-devel ncurses zlib zstd fuse2
 ```
 
-zlib is only needed for GCZ and FUSE only for `wfuse`; the rest builds without
-them. bzip2 and LZMA are bundled.
+zlib is only needed for GCZ, zstd for RVZ images that use zstd (nearly all
+do), and FUSE for `wfuse`; the rest builds without them. bzip2 and LZMA are
+bundled.
 
-On macOS the Xcode command line tools (`xcode-select --install`) are all you
-need: they include clang, make, zlib and ncurses.
+On macOS the Xcode command line tools (`xcode-select --install`) include
+clang, make, zlib and ncurses. For zstd run `brew install zstd`; the build
+finds Homebrew's copy and links it statically.
 
 Build, test and install:
 
@@ -110,6 +113,8 @@ wit LIST-L ~/wii                      # list all images in a directory
 wit VERIFY game.wbfs                  # check hashes and signatures
 wit COPY game.iso game.wbfs --wbfs    # convert (also --wdf, --wia, --ciso, --gcz, --iso)
 wit COPY game.iso game.wia --wia=lzma # convert with a chosen compression
+wit COPY game.wbfs game.rvz           # WBFS to RVZ for Dolphin, and back:
+wit COPY game.rvz game.wbfs
 wit EXTRACT game.wbfs game-dir        # extract files and system data
 wit COPY game-dir new.wbfs --wbfs     # compose an image from an extracted disc
 wit CMP a.iso b.wbfs                  # compare the content of two images
@@ -161,6 +166,37 @@ The images are only read. Disc images are in `.gitignore`; never commit them.
 CI builds with gcc and clang on x86_64 and arm64, runs the tests, does an LTO
 build with type-mismatch checks, and tests install, `GETTITLES` and uninstall.
 Pushing a `v*` tag publishes release builds.
+
+## RVZ
+
+RVZ is the compressed format of the [Dolphin](https://dolphin-emu.org/)
+emulator. `wit` and `wwt` read and write it like any other image format, so
+every conversion works directly, for example WBFS to RVZ and back, without an
+ISO in between. The output type is taken from the extension `.rvz` or from
+the option `--rvz[=compr]`.
+
+```sh
+wit COPY game.wbfs game.rvz                 # zstd level 5, 128 KiB chunks (Dolphin's defaults)
+wit COPY game.iso  game.rvz --rvz=zstd.9    # another level, or: none, bzip2, lzma, lzma2
+wit COPY game.iso  game.rvz --chunk-size 2M # chunk size: 32K to 2M, a power of 2
+wit COPY game.rvz  game.wbfs                # back to WBFS (or .iso, .wdf, .wia, ...)
+wit CMP  game.wbfs game.rvz                 # compare the used sectors
+```
+
+Things to know:
+
+- **Reading** supports everything Dolphin writes: all compression methods,
+  all chunk sizes and the regeneration of junk data ("RVZ packing").
+- **Writing** doesn't pack junk data. This doesn't matter for scrubbed sources
+  like WBFS files. An unscrubbed ISO becomes larger than with Dolphin; Dolphin
+  reads the result all the same.
+- Like the other formats, `wit` copies only the used sectors unless you add
+  `--raw`. So a round trip keeps the game data, but not the junk between the
+  files.
+- Chunks are limited to 2 MiB when writing, because Dolphin (tested with
+  v2503) reads images with larger chunks wrong, even its own. This also hits
+  WIA files, where `wit` uses 40 MiB chunks by default: write a WIA that
+  Dolphin shall read with `--wia=lzma@1`.
 
 ## What changed in this fork
 

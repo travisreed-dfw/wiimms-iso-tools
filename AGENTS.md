@@ -30,7 +30,7 @@ upstream. This file covers how to work on the repo and past pitfalls.
 | Path | What |
 |------|------|
 | `project/Makefile`, `project/setup.sh` | build; `setup.sh` probes the system and writes `Makefile.setup` |
-| `project/src/` | the tools; `lib-wia.c` is the WIA format, `lib-sf.c` the file layer |
+| `project/src/` | the tools; `lib-wia.c` is the WIA and RVZ format, `lib-sf.c` the file layer |
 | `project/dclib/` | Wiimm's general C library |
 | `project/setup/`, `project/templates/` | install scripts and docs, filled in by `make` (`@@VAR@@` placeholders) |
 | `project/tests/run-tests.sh` | test suite (`make check`); builds a synthetic disc with `make-test-disc.py`, so no game data is needed |
@@ -51,7 +51,7 @@ Docker. This image has everything the build, tests and lint need:
 docker build -t wit-dev - <<'EOF'
 FROM debian:stable
 RUN apt-get update -qq && apt-get install -y -qq build-essential clang \
-    libfuse-dev libncurses-dev zlib1g-dev libbz2-dev libssl-dev python3 xxd \
+    libfuse-dev libncurses-dev zlib1g-dev libzstd-dev libbz2-dev libssl-dev python3 xxd \
     curl sudo git shellcheck valgrind >/dev/null && rm -rf /var/lib/apt/lists/*
 EOF
 
@@ -90,6 +90,28 @@ preinstalled, so CI uses OpenSSL; install `libssl-dev` locally to match.
   non-x86 code handles unaligned buffers bytewise, and clang's buffer was
   unaligned; with gcc and on x86_64 it needed a zero 32-bit word at a buffer
   edge. Fixed in `WriteWIA()`; the test is "WIA keeps zeros at sector edges".
+- **Test RVZ and WIA against Dolphin, not only against wit.** Debian's
+  `dolphin-emu` package has the command line tool, so no GUI is needed:
+
+  ```sh
+  docker build -t wit-dolphin - <<'EOF'
+  FROM debian:stable
+  RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+      dolphin-emu >/dev/null && rm -rf /var/lib/apt/lists/*
+  EOF
+  docker run --rm -v "$PWD":/w wit-dolphin /usr/games/dolphin-tool \
+      convert -i /w/t.iso -o /w/t.rvz -f rvz -c zstd -b 131072 -l 5
+  ```
+
+  Compare its decode with `wit COPY --raw` (plain `COPY` skips unused
+  sectors). Use a real game from `TestWBFS files/` too: the synthetic disc
+  has no junk data and few hash exceptions.
+- **Dolphin reads chunks larger than 2 MiB wrong** (v2503, WIA and RVZ, even
+  its own files; wit reads them right). So wit never writes such a RVZ. Don't
+  take a mismatch with Dolphin at these sizes as a wit bug.
+- **bzip2 reads direct from the `FILE`**, so `WFile_t::file_off` is stale
+  afterwards and `SeekF()` to the same offset does nothing. RVZ groups that
+  share their data triggered that; `decompress_data()` resets the position.
 - `SparseHelper` is only safe for formats whose untouched areas read as
   zeros. Keep that in mind when a write function prefills a buffer.
 - clang warns about `-Waddress-of-packed-member` in `src/lib-wia.c`. Unaligned

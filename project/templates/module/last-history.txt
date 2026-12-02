@@ -18,6 +18,12 @@ wit v@@VERSION@@@@REV-TEXT@@ - @@@@-@@-@@
    made by older versions with »wit VERIFY« or »wit CMP«.
  - New escape %d: last directory name of the source path (#30).
  - Builds with clang (make CC=clang) and honors PREFIX (#19).
+ - New: RVZ images (Dolphin) can be read and written by all commands, for
+   example »wit COPY game.wbfs game.rvz« and back. The new option --rvz
+   selects the format like --wia. Reading supports all compression methods
+   (zstd needs libzstd), all chunk sizes and packed junk data. Writing
+   uses zstd.5 and 128 KiB chunks by default and doesn't pack junk data.
+   Verified in both directions with Dolphin v2503.
  - Builds and runs on macOS with Apple Silicon again (without wfuse):
    setup.sh finds zlib in the macOS SDK, PREFIX works with make 3.81, and
    »make distrib« creates a tarball there.
