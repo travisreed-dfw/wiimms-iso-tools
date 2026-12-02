@@ -247,6 +247,10 @@ Things to know:
   sectors instead of zeros, and so does WIA with `--wia=none` or
   `--wia=purge`, where the zeros would cost 20% and more. The game data is
   the same in all of them.
+- `dolphin-tool verify` reports errors in unused blocks, with low severity,
+  for an image made of a scrubbed source like a WBFS file. That is the
+  zeroed space, the same as in an ISO copy, and no game reads it. A scrubbed
+  image never has the hash of a good dump, whatever tool converts it.
 - Chunks are limited to 2 MiB when writing, because Dolphin (tested with
   v2503) reads images with larger chunks wrong, even its own. This also hits
   WIA files, where `wit` uses 40 MiB chunks by default: write a WIA that
